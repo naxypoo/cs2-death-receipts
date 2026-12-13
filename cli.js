@@ -301,7 +301,9 @@ function parseDemoReceipts(demoPath) {
     rowsByTick.get(r.tick).push(r);
   }
 
-  // Build roster of all players in the match
+  // Build roster of all players in the match (lock team_num to each player's earliest
+  // live-match playing side: 2 = started T-side, 3 = started CT-side, so halftime/OT
+  // swaps can never flip a player's roster team relative to teammates)
   const roster = new Map();
   const upsertPlayer = (steamid, name, teamNum) => {
     if (!steamid) return;
@@ -309,11 +311,16 @@ function parseDemoReceipts(demoPath) {
     if (!id || id === "0") return;
     const prev = roster.get(id) || { steamid: id, name: "", team_num: null };
     if (name && !prev.name) prev.name = String(name);
-    if (Number.isFinite(Number(teamNum)) && Number(teamNum) > 0) prev.team_num = Number(teamNum);
+    const tn = Number(teamNum);
+    if (prev.team_num === null && (tn === 2 || tn === 3)) prev.team_num = tn;
     roster.set(id, prev);
   };
 
-  for (const r of tickRows) upsertPlayer(r.steamid, r.name, r.team_num);
+  for (const tick of uniqueDeathTicks) {
+    for (const r of rowsByTick.get(tick) || []) {
+      upsertPlayer(r.steamid, r.name, r.team_num);
+    }
+  }
   for (const d of allLiveDeaths) {
     upsertPlayer(d.user_steamid, d.user_name, d.user_team_num);
     upsertPlayer(d.attacker_steamid, d.attacker_name, d.attacker_team_num);
@@ -800,7 +807,9 @@ async function main() {
     if (!playerQuery) {
       console.log("\n=== PLAYERS IN MATCH ===");
       for (const p of payload.players) {
-        console.log(`  ${p.name.padEnd(24)} ${p.steamid}  (team ${p.team_num ?? "?"}, ${p.deaths_total} deaths)`);
+        const teamLabel =
+          p.team_num === 2 ? "Team A · T-start" : p.team_num === 3 ? "Team B · CT-start" : "Team ?";
+        console.log(`  ${p.name.padEnd(24)} ${p.steamid}  (${teamLabel}, ${p.deaths_total} deaths)`);
       }
       return;
     }

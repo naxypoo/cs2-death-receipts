@@ -1035,7 +1035,7 @@
     <section aria-label="Selected player death receipts">
       <div class="player-header">
         <div class="selected-id">
-          <span id="sel-team-badge" class="team-badge t2">T2</span>
+          <span id="sel-team-badge" class="team-badge t2">Team A</span>
           <h2 id="sel-player-name">—</h2>
           <span id="sel-player-summary" class="selected-summary"></span>
         </div>
@@ -1165,6 +1165,12 @@
       return HITGROUP_NAMES[String(hg || "").toLowerCase()] || hg || "Body";
     }
 
+    function getTeamMeta(teamNum) {
+      if (teamNum === 3) return { cls: "t3", label: "Team B", title: "Team B (started CT-side)" };
+      if (teamNum === 2) return { cls: "t2", label: "Team A", title: "Team A (started T-side)" };
+      return { cls: "t2", label: "Team ?", title: "Unknown starting team" };
+    }
+
     function withArticle(noun) {
       const s = String(noun || "item").trim();
       return (/^[aeiou]/i.test(s) ? "an " : "a ") + s;
@@ -1258,15 +1264,14 @@
         .map((p) => {
           const mistakes = getMistakeDeathCount(p);
           const barPct = Math.round((mistakes / maxMistakes) * 100);
-          const teamCls = p.team_num === 3 ? "t3" : "t2";
-          const teamLbl = p.team_num === 3 ? "T3" : "T2";
+          const team = getTeamMeta(p.team_num);
           const active = p.steamid === selectedSteamId ? " active" : "";
           const fc = p.flag_counts || {};
 
           return (
             '<tr class="lobby-row' + active + '" onclick="selectPlayer(\'' + esc(p.steamid) + '\')">' +
               '<td><span class="player-cell">' +
-                '<span class="team-badge ' + teamCls + '">' + teamLbl + "</span>" +
+                '<span class="team-badge ' + team.cls + '" title="' + esc(team.title) + '">' + team.label + "</span>" +
                 '<span class="player-name">' + esc(p.name) + "</span>" +
               "</span></td>" +
               '<td class="num mono tabular">' + p.deaths_total + "</td>" +
@@ -1511,8 +1516,10 @@
       const mistakeCount = getMistakeDeathCount(player);
       const xfireCount = (player.flag_counts && player.flag_counts.CROSSFIRED) || 0;
       const teamBadge = document.getElementById("sel-team-badge");
-      teamBadge.className = "team-badge " + (player.team_num === 3 ? "t3" : "t2");
-      teamBadge.textContent = player.team_num === 3 ? "T3" : "T2";
+      const team = getTeamMeta(player.team_num);
+      teamBadge.className = "team-badge " + team.cls;
+      teamBadge.textContent = team.label;
+      teamBadge.title = team.title;
 
       document.getElementById("sel-player-name").textContent = player.name;
       const xfireSuffix = xfireCount > 0 ? " · " + xfireCount + " crossfired (context)" : "";
