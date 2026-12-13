@@ -1,0 +1,1662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>CS2 Death Receipts — Concept Demo</title>
+  <style>
+    :root {
+      --bg: #090b0f;
+      --surface: #11151d;
+      --surface-2: #161c27;
+      --surface-3: #1c2432;
+      --border: #252e3f;
+      --border-soft: rgba(255, 255, 255, 0.06);
+      --text: #edf1f7;
+      --muted: #8e99ad;
+      --dim: #606b7f;
+
+      --accent: #ff5500;
+      --accent-soft: rgba(255, 85, 0, 0.14);
+
+      --m-move-bg: rgba(249, 115, 22, 0.16);
+      --m-move-fg: #fb923c;
+      --m-move-bd: rgba(249, 115, 22, 0.42);
+
+      --m-slight-bg: rgba(250, 204, 21, 0.12);
+      --m-slight-fg: #fde047;
+      --m-slight-bd: rgba(250, 204, 21, 0.32);
+
+      --m-util-bg: rgba(244, 63, 94, 0.16);
+      --m-util-fg: #fb7185;
+      --m-util-bd: rgba(244, 63, 94, 0.42);
+
+      --m-xfire-bg: rgba(168, 85, 247, 0.12);
+      --m-xfire-fg: #c084fc;
+      --m-xfire-bd: rgba(168, 85, 247, 0.32);
+
+      --m-air-bg: rgba(34, 211, 238, 0.15);
+      --m-air-fg: #22d3ee;
+      --m-air-bd: rgba(34, 211, 238, 0.42);
+
+      --ok-bg: rgba(16, 185, 129, 0.13);
+      --ok-fg: #34d399;
+      --ok-bd: rgba(16, 185, 129, 0.32);
+
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+      cursor: pointer;
+    }
+
+    .mono { font-family: var(--mono); }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .app {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 18px 54px;
+    }
+
+    /* 1. Header & Compact Match Strip */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .brand-mark {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: var(--accent);
+      box-shadow: 0 0 12px rgba(255, 85, 0, 0.65);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .match-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .match-bar .sep { color: var(--dim); }
+    .match-bar .map-name {
+      color: #ff9c6e;
+      font-weight: 700;
+    }
+
+    /* Concise Guide / How to Read Card */
+    details.guide-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      margin-bottom: 18px;
+      overflow: hidden;
+    }
+
+    details.guide-card summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+      transition: background 0.12s ease;
+    }
+
+    details.guide-card summary::-webkit-details-marker { display: none; }
+    details.guide-card summary:hover { background: rgba(255, 255, 255, 0.025); }
+
+    .guide-summary-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .guide-pill {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      color: #ff9c6e;
+      border: 1px solid rgba(255, 85, 0, 0.35);
+    }
+
+    .guide-tagline {
+      font-size: 12.5px;
+      color: #cbd5e1;
+    }
+
+    .guide-toggle-hint {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    details.guide-card[open] .guide-toggle-hint .lbl-closed { display: none; }
+    details.guide-card:not([open]) .guide-toggle-hint .lbl-open { display: none; }
+
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      padding: 12px 14px 14px;
+      border-top: 1px solid var(--border-soft);
+      background: #0d1118;
+    }
+
+    @media (max-width: 820px) {
+      .guide-grid { grid-template-columns: 1fr; }
+    }
+
+    .guide-col {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 11px 12px;
+    }
+
+    .guide-col h3 {
+      margin: 0 0 7px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #ff9c6e;
+    }
+
+    .guide-col.col-filters h3 { color: var(--ok-fg); }
+    .guide-col.col-limits h3 { color: #94a3b8; }
+
+    .guide-col p {
+      margin: 0 0 6px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .guide-col ul {
+      margin: 0;
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .guide-col strong { color: var(--text); font-weight: 600; }
+
+    /* Section Headers */
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .section-sub {
+      font-size: 12px;
+      color: var(--dim);
+    }
+
+    /* 2. Lobby Overview Table */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow-x: auto;
+      margin-bottom: 22px;
+    }
+
+    table.lobby-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 740px;
+    }
+
+    table.lobby-table thead th {
+      text-align: left;
+      padding: 9px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      background: #0d1118;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    table.lobby-table thead th.num,
+    table.lobby-table tbody td.num {
+      text-align: right;
+    }
+
+    table.lobby-table thead th.ctx-col,
+    table.lobby-table tbody td.ctx-col {
+      border-left: 1px solid var(--border);
+      background: rgba(168, 85, 247, 0.025);
+    }
+
+    tr.lobby-row {
+      cursor: pointer;
+      transition: background 0.1s ease;
+    }
+
+    tr.lobby-row td {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border-soft);
+      white-space: nowrap;
+    }
+
+    tr.lobby-row:last-child td { border-bottom: 0; }
+    tr.lobby-row:hover { background: rgba(255, 255, 255, 0.03); }
+
+    tr.lobby-row.active {
+      background: rgba(255, 85, 0, 0.11);
+    }
+
+    tr.lobby-row.active td:first-child {
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    .player-cell {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .team-badge {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .team-badge.t2 {
+      background: rgba(245, 158, 11, 0.14);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.28);
+    }
+
+    .team-badge.t3 {
+      background: rgba(56, 189, 248, 0.14);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+
+    .player-name {
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .mistakes-cell {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .mistakes-num {
+      font-family: var(--mono);
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .mistakes-bar {
+      width: 56px;
+      height: 5px;
+      border-radius: 3px;
+      background: #1f2736;
+      overflow: hidden;
+      display: inline-block;
+    }
+
+    .mistakes-fill {
+      height: 100%;
+      border-radius: 3px;
+      background: linear-gradient(90deg, #f97316, #fb7185);
+    }
+
+    .count-zero { color: var(--dim); font-family: var(--mono); }
+    .count-move { color: var(--m-move-fg); font-family: var(--mono); font-weight: 700; }
+    .count-util { color: var(--m-util-fg); font-family: var(--mono); font-weight: 700; }
+    .count-air { color: var(--m-air-fg); font-family: var(--mono); font-weight: 700; }
+    .count-xfire { color: var(--m-xfire-fg); font-family: var(--mono); font-weight: 600; }
+
+    /* 3. Selected Player Bar & Segmented Toggle */
+    .player-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .selected-id {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .selected-id h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .selected-summary {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      gap: 3px;
+    }
+
+    .seg-btn {
+      padding: 6px 12px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      transition: background 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .seg-btn:hover { color: var(--text); }
+
+    .seg-btn.active {
+      background: var(--accent);
+      color: #0b0d12;
+      font-weight: 700;
+    }
+
+    /* Subfilter Chips */
+    .subfilter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .chip-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      transition: all 0.12s ease;
+    }
+
+    .chip-btn:hover {
+      border-color: #3a4760;
+      color: var(--text);
+    }
+
+    .chip-btn.active {
+      background: var(--surface-3);
+      border-color: rgba(255, 255, 255, 0.35);
+      color: #ffffff;
+    }
+
+    .chip-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    /* 4. Plain-English Death Cards / Expandable Rows */
+    .death-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .death-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+      transition: border-color 0.12s ease;
+    }
+
+    .death-card:hover { border-color: #354158; }
+    .death-card.is-open { border-color: #3c4a66; }
+
+    .death-summary-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 62px 130px minmax(190px, 1.25fr) 74px minmax(210px, 1.35fr);
+      align-items: center;
+      gap: 10px;
+      padding: 11px 14px;
+      text-align: left;
+      transition: background 0.1s ease;
+    }
+
+    .death-summary-row:hover { background: rgba(255, 255, 255, 0.025); }
+    .death-card.is-open .death-summary-row {
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    @media (max-width: 820px) {
+      .death-summary-row {
+        grid-template-columns: 58px 1fr auto;
+        row-gap: 6px;
+      }
+      .col-killed, .col-badges { grid-column: 1 / -1; }
+    }
+
+    .col-round {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .chev {
+      font-size: 10px;
+      color: var(--dim);
+      transition: transform 0.12s ease, color 0.12s ease;
+    }
+    .death-card.is-open .chev {
+      transform: rotate(90deg);
+      color: var(--accent);
+    }
+
+    .col-callout {
+      font-weight: 600;
+      color: #d6dde8;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .col-killed {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    .col-killed strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .wep-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+    }
+
+    .hs-icon {
+      display: inline-flex;
+      align-items: center;
+      color: #f87171;
+    }
+
+    .col-range {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .range-tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+      font-size: 11px;
+    }
+
+    .col-badges {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 5px;
+    }
+
+    @media (max-width: 820px) {
+      .col-badges { justify-content: flex-start; }
+    }
+
+    /* Plain-English Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      font-weight: 700;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+
+    .badge.b-move {
+      background: var(--m-move-bg);
+      color: var(--m-move-fg);
+      border-color: var(--m-move-bd);
+    }
+    .badge.b-util {
+      background: var(--m-util-bg);
+      color: var(--m-util-fg);
+      border-color: var(--m-util-bd);
+    }
+    .badge.b-air {
+      background: var(--m-air-bg);
+      color: var(--m-air-fg);
+      border-color: var(--m-air-bd);
+    }
+
+    /* Context pills (distinct from mechanical mistakes) */
+    .badge.b-xfire {
+      background: var(--m-xfire-bg);
+      color: var(--m-xfire-fg);
+      border-color: var(--m-xfire-bd);
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    .badge.b-neutral {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      border-color: rgba(255, 255, 255, 0.1);
+      font-weight: 500;
+    }
+
+    .badge.b-traded {
+      background: var(--ok-bg);
+      color: var(--ok-fg);
+      border-color: var(--ok-bd);
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    .badge.b-post {
+      background: rgba(148, 163, 184, 0.1);
+      color: #94a3b8;
+      border-color: rgba(148, 163, 184, 0.25);
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    /* Expanded Card Body */
+    .death-body {
+      padding: 14px 16px 15px;
+      background: #0d1118;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .takeaway {
+      padding: 10px 13px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      font-size: 13.5px;
+      font-weight: 500;
+      color: #f1f5f9;
+    }
+
+    .takeaway.is-clean { border-left-color: var(--ok-fg); }
+    .takeaway.is-neutral { border-left-color: var(--dim); color: var(--muted); }
+    .takeaway.is-context { border-left-color: var(--m-xfire-fg); }
+
+    /* Simple Shot Breakdown Table */
+    .shot-table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--surface);
+    }
+
+    table.shot-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 520px;
+      font-size: 12.5px;
+    }
+
+    table.shot-table thead th {
+      text-align: left;
+      padding: 7px 11px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--dim);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      background: #0f141d;
+      border-bottom: 1px solid var(--border);
+    }
+
+    table.shot-table tbody td {
+      padding: 7px 11px;
+      border-bottom: 1px solid var(--border-soft);
+      vertical-align: middle;
+    }
+
+    table.shot-table tbody tr:last-child td { border-bottom: 0; }
+    table.shot-table tbody tr.row-moving { background: rgba(249, 115, 22, 0.06); }
+
+    .move-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+
+    .move-pill.stopped {
+      background: var(--ok-bg);
+      color: var(--ok-fg);
+      border-color: var(--ok-bd);
+    }
+    .move-pill.slight {
+      background: var(--m-slight-bg);
+      color: var(--m-slight-fg);
+      border-color: var(--m-slight-bd);
+    }
+    .move-pill.moving {
+      background: var(--m-move-bg);
+      color: var(--m-move-fg);
+      border-color: var(--m-move-bd);
+    }
+    .move-pill.na {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      border-color: rgba(255, 255, 255, 0.1);
+      font-weight: 500;
+    }
+
+    .stance-text { color: #cbd5e1; }
+    .stance-text.air { color: var(--m-air-fg); font-weight: 700; }
+
+    .res-miss { color: var(--dim); }
+    .res-hit { color: #f1f5f9; font-weight: 600; }
+    .res-hit.head { color: #fca5a5; }
+
+    .diff-enemy {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #94a3b8;
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+    }
+
+    /* Collapsed Technical Details Accordion */
+    details.tech-details {
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: #0b0f15;
+    }
+
+    details.tech-details summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 8px 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    details.tech-details summary::-webkit-details-marker { display: none; }
+    details.tech-details summary:hover { color: var(--text); }
+
+    .tech-body {
+      padding: 10px 12px 12px;
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+
+    .tech-kv-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+    }
+
+    .tech-kvs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      color: var(--muted);
+    }
+
+    .tech-kvs strong { color: var(--text); }
+
+    .copy-btn {
+      padding: 5px 10px;
+      border-radius: 5px;
+      background: var(--surface-2);
+      border: 1px solid #38465e;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #e2e8f0;
+      transition: all 0.12s ease;
+    }
+
+    .copy-btn:hover {
+      background: rgba(255, 85, 0, 0.16);
+      border-color: rgba(255, 85, 0, 0.55);
+      color: #ffffff;
+    }
+
+    .copy-btn.copied {
+      background: var(--ok-bg);
+      border-color: var(--ok-bd);
+      color: var(--ok-fg);
+    }
+
+    table.tech-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    table.tech-table th {
+      text-align: left;
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--border);
+      color: var(--dim);
+      font-weight: 700;
+    }
+
+    table.tech-table td {
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    table.tech-table tr:last-child td { border-bottom: 0; }
+
+    .empty-state {
+      padding: 26px 16px;
+      text-align: center;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 9px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .topbar-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+    }
+
+    .nav-links {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      text-decoration: none;
+      transition: all 0.12s ease;
+    }
+
+    .nav-link:hover {
+      border-color: #3a4760;
+      color: var(--text);
+      background: var(--surface-2);
+    }
+
+    .concept-footer {
+      margin-top: 26px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    .concept-footer a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    .concept-footer a:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- 1. Header & Compact Match Strip -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1>CS2 Death Receipts</h1>
+      </div>
+      <div class="topbar-right">
+        <div id="match-bar" class="match-bar"></div>
+        <div class="nav-links">
+          <a href="https://jonnyhwang.com" class="nav-link">← jonnyhwang.com</a>
+          <a href="https://github.com/naxypoo/cs2-death-receipts" target="_blank" rel="noopener noreferrer" class="nav-link">GitHub ↗</a>
+        </div>
+      </div>
+    </header>
+
+    <!-- Concise Guide: Purpose, Built-in Filters & What Raw Data Can't See -->
+    <details class="guide-card">
+      <summary>
+        <div class="guide-summary-left">
+          <span class="guide-pill">How to Read This</span>
+          <span class="guide-tagline">Tick-level mechanical receipts for every death — separating objective errors from fight context.</span>
+        </div>
+        <span class="guide-toggle-hint">
+          <span class="lbl-closed">Show Methodology &amp; Limits ▾</span>
+          <span class="lbl-open">Hide Methodology ▴</span>
+        </span>
+      </summary>
+      <div class="guide-grid">
+        <div class="guide-col">
+          <h3>Point of This Concept</h3>
+          <p>
+            Instead of black-box ratings or vague advice, each death gives a plain-English receipt of your <strong>final shot burst</strong> and <strong>held item</strong> right before you died.
+          </p>
+          <ul>
+            <li><strong>Mechanical Mistakes (3):</strong> <em>Shot While Moving</em>, <em>Caught With Util / Knife</em>, and <em>Shot Mid-Air</em>.</li>
+            <li><strong>Fight Context (not blamed):</strong> <em>Crossfired</em>, <em>Traded</em>, and <em>Post-Round</em> explain the situation without counting against you as an error.</li>
+          </ul>
+        </div>
+        <div class="guide-col col-filters">
+          <h3>Noise Already Filtered Out</h3>
+          <ul>
+            <li><strong>Warmup &amp; FACEIT knife rounds</strong> stripped; non-combat deaths (molotov/bomb/TK) stay for 1:1 scoreboard parity without false flags.</li>
+            <li><strong>Close fights (&le; 350u)</strong> and SMGs/shotguns/pistols (except Deagle) never trigger movement flags.</li>
+            <li><strong>+15 u/s buffer</strong> above each weapon's 34% accuracy cutoff (e.g., AK-47 flagged only above 88 u/s) absorbs minor 64-tick jitter.</li>
+            <li><strong>AWP/Scout quick-switches</strong> to knife after firing are excluded from <em>Caught With Util / Knife</em>, and airborne shots aren't double-counted as counter-strafe errors.</li>
+          </ul>
+        </div>
+        <div class="guide-col col-limits">
+          <h3>What Raw Demo Data Can't See</h3>
+          <ul>
+            <li><strong>Borderline subtick speeds:</strong> Shots right near the cutoff (~88–95 u/s) can occasionally reflect 64-tick snapshot timing rather than a bad counter-strafe.</li>
+            <li><strong>Walls &amp; line of sight:</strong> Teammate distance checks same-floor elevation (&le; 180u) to prevent Nuke/Vertigo cross-floor errors, but doesn't know if a solid wall stood between you.</li>
+            <li><strong>Tactical intent:</strong> Being blind/flashed, baiting for a trade, desperate defuses, or intentional jump-scouts require watching the clip—use <strong>Copy demo_gototick</strong> inside <em>Technical Details</em> to verify in CS2.</li>
+          </ul>
+        </div>
+      </div>
+    </details>
+
+    <!-- 2. Lobby Overview -->
+    <section aria-label="Lobby mechanical mistakes">
+      <div class="section-head">
+        <h2 class="section-title">Lobby Overview — Mechanical Mistakes vs. Context</h2>
+        <span class="section-sub">Sorted by objective mistakes (Crossfired shown separately as context) · Click any player</span>
+      </div>
+      <div class="panel">
+        <table class="lobby-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th class="num">Deaths</th>
+              <th class="num">Mechanical Mistakes</th>
+              <th class="num">Shot While Moving</th>
+              <th class="num">Caught w/ Util</th>
+              <th class="num">Mid-Air</th>
+              <th class="num ctx-col" title="Fight context only — not counted in Mechanical Mistakes">Crossfired (Context)</th>
+            </tr>
+          </thead>
+          <tbody id="lobby-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3. Selected Player View -->
+    <section aria-label="Selected player death receipts">
+      <div class="player-header">
+        <div class="selected-id">
+          <span id="sel-team-badge" class="team-badge t2">T2</span>
+          <h2 id="sel-player-name">—</h2>
+          <span id="sel-player-summary" class="selected-summary"></span>
+        </div>
+        <div id="view-toggle" class="segmented" role="tablist"></div>
+      </div>
+
+      <div id="subfilter-bar" class="subfilter-bar"></div>
+
+      <!-- 4. Plain-English Death Cards -->
+      <div id="death-list" class="death-list"></div>
+    </section>
+
+    <footer class="concept-footer">
+      <span>Static concept demo · Parsed from a real 28-round FACEIT Anubis match via @laihoe/demoparser2 (~12.4 KB gzipped for all 10 players)</span>
+      <span>
+        <a href="https://jonnyhwang.com">jonnyhwang.com</a> ·
+        <a href="https://github.com/naxypoo/cs2-death-receipts" target="_blank" rel="noopener noreferrer">Source &amp; CLI on GitHub ↗</a>
+      </span>
+    </footer>
+  </div>
+
+  <script>
+    "use strict";
+
+    const RECEIPTS_DATA = {"schema_version":1,"map":"de_anubis","tickrate":64,"parsed_ms":2674,"players":[{"steamid":"76561199039534996","name":"_BigHoss_","team_num":2,"deaths_total":18,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":3,"MID_AIR_SHOT":0,"CROSSFIRED":0,"FAILED_COUNTER_STRAFE":2},"deaths":[{"round":1,"tick":6256,"place":"Walkway","killer_name":"ZV-Pipes","killer_weapon":"usp_silencer","headshot":true,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":608,"traded":true,"nearest_mate_dist_u":119,"crossfire_enemies":1,"flags":[],"shots":[{"tick":6200,"ms_before":-875,"weapon":"glock","speed_u":79,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":114,"vs_killer":false}},{"tick":6210,"ms_before":-719,"weapon":"glock","speed_u":13,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6222,"ms_before":-531,"weapon":"glock","speed_u":112,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6232,"ms_before":-375,"weapon":"glock","speed_u":127,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6242,"ms_before":-219,"weapon":"glock","speed_u":142,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6251,"ms_before":-78,"weapon":"glock","speed_u":156,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":2,"tick":11001,"place":"CTSideUpper","killer_name":"B0oM202","killer_weapon":"mp9","headshot":true,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":684,"traded":false,"nearest_mate_dist_u":2020,"crossfire_enemies":1,"flags":[],"shots":[{"tick":10977,"ms_before":-375,"weapon":"mac10","speed_u":61,"threshold_u":null,"posture":"STAND","hit":null},{"tick":10981,"ms_before":-312,"weapon":"mac10","speed_u":50,"threshold_u":null,"posture":"STAND","hit":null},{"tick":10986,"ms_before":-234,"weapon":"mac10","speed_u":53,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":49,"vs_killer":true}},{"tick":10991,"ms_before":-156,"weapon":"mac10","speed_u":94,"threshold_u":null,"posture":"STAND","hit":null},{"tick":10996,"ms_before":-78,"weapon":"mac10","speed_u":101,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":12,"vs_killer":true}},{"tick":11001,"ms_before":0,"weapon":"mac10","speed_u":109,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":15,"vs_killer":true}}]},{"round":3,"tick":18664,"place":"Canal","killer_name":"Sagadash","killer_weapon":"hegrenade","headshot":false,"holding":"Smoke Grenade","after_round_end":false,"non_combat_cause":null,"engage_dist_u":671,"traded":false,"nearest_mate_dist_u":1663,"crossfire_enemies":0,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[{"tick":18549,"ms_before":-1797,"weapon":"mp9","speed_u":16,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":55,"vs_killer":false}},{"tick":18553,"ms_before":-1734,"weapon":"mp9","speed_u":19,"threshold_u":null,"posture":"STAND","hit":null},{"tick":18558,"ms_before":-1656,"weapon":"mp9","speed_u":23,"threshold_u":null,"posture":"STAND","hit":null},{"tick":18562,"ms_before":-1594,"weapon":"mp9","speed_u":26,"threshold_u":null,"posture":"STAND","hit":null},{"tick":18567,"ms_before":-1516,"weapon":"mp9","speed_u":30,"threshold_u":null,"posture":"STAND","hit":null},{"tick":18571,"ms_before":-1453,"weapon":"mp9","speed_u":33,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":4,"tick":26917,"place":"Main","killer_name":"vypa","killer_weapon":"m4a1_silencer","headshot":false,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":339,"traded":false,"nearest_mate_dist_u":1793,"crossfire_enemies":1,"flags":[],"shots":[{"tick":26890,"ms_before":-422,"weapon":"mac10","speed_u":130,"threshold_u":null,"posture":"STAND","hit":null},{"tick":26895,"ms_before":-344,"weapon":"mac10","speed_u":112,"threshold_u":null,"posture":"STAND","hit":null},{"tick":26900,"ms_before":-266,"weapon":"mac10","speed_u":83,"threshold_u":null,"posture":"STAND","hit":null},{"tick":26904,"ms_before":-203,"weapon":"mac10","speed_u":62,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":14,"vs_killer":true}},{"tick":26909,"ms_before":-125,"weapon":"mac10","speed_u":8,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":14,"vs_killer":true}},{"tick":26914,"ms_before":-47,"weapon":"mac10","speed_u":72,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":17,"vs_killer":true}}]},{"round":5,"tick":32829,"place":"BombsiteB","killer_name":"vypa","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":496,"traded":false,"nearest_mate_dist_u":2556,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":32798,"ms_before":-484,"weapon":"ak47","speed_u":90,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":32804,"ms_before":-391,"weapon":"ak47","speed_u":5,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":27,"vs_killer":true}},{"tick":32810,"ms_before":-297,"weapon":"ak47","speed_u":10,"threshold_u":73,"posture":"STAND","hit":null},{"tick":32817,"ms_before":-187,"weapon":"ak47","speed_u":16,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":32823,"ms_before":-94,"weapon":"ak47","speed_u":20,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":34,"vs_killer":true}},{"tick":32829,"ms_before":0,"weapon":"ak47","speed_u":17,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":8,"tick":53017,"place":"Bridge","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"Talon Knife","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1156,"traded":false,"nearest_mate_dist_u":1014,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[]},{"round":11,"tick":81523,"place":"Connector","killer_name":"vypa","killer_weapon":"famas","headshot":true,"holding":"Smoke Grenade","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1034,"traded":false,"nearest_mate_dist_u":724,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[]},{"round":12,"tick":88220,"place":"BombsiteA","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":747,"traded":false,"nearest_mate_dist_u":551,"crossfire_enemies":1,"flags":[],"shots":[{"tick":88202,"ms_before":-281,"weapon":"ak47","speed_u":8,"threshold_u":73,"posture":"STAND","hit":null},{"tick":88208,"ms_before":-187,"weapon":"ak47","speed_u":36,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":27,"vs_killer":false}},{"tick":88215,"ms_before":-78,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"left_arm","dmg_health":27,"vs_killer":false}}]},{"round":13,"tick":93757,"place":"Bricks","killer_name":"B0oM202","killer_weapon":"glock","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":617,"traded":true,"nearest_mate_dist_u":133,"crossfire_enemies":1,"flags":[],"shots":[{"tick":93738,"ms_before":-297,"weapon":"usp_silencer","speed_u":119,"threshold_u":null,"posture":"STAND","hit":null},{"tick":93754,"ms_before":-47,"weapon":"usp_silencer","speed_u":50,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":14,"tick":97866,"place":"Walkway","killer_name":"ZV-Pipes","killer_weapon":"mac10","headshot":false,"holding":"Five-SeveN","after_round_end":false,"non_combat_cause":null,"engage_dist_u":285,"traded":false,"nearest_mate_dist_u":836,"crossfire_enemies":1,"flags":[],"shots":[{"tick":97837,"ms_before":-453,"weapon":"fiveseven","speed_u":32,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":31,"vs_killer":true}},{"tick":97847,"ms_before":-297,"weapon":"fiveseven","speed_u":60,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":25,"vs_killer":true}},{"tick":97858,"ms_before":-125,"weapon":"fiveseven","speed_u":63,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":15,"tick":102202,"place":"BombsiteB","killer_name":"B0oM202","killer_weapon":"ak47","headshot":true,"holding":"MP9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":46,"traded":false,"nearest_mate_dist_u":947,"crossfire_enemies":1,"flags":[],"shots":[{"tick":102157,"ms_before":-703,"weapon":"mp9","speed_u":3,"threshold_u":null,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":15,"vs_killer":true}}]},{"round":20,"tick":135609,"place":"Bricks","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1287,"traded":false,"nearest_mate_dist_u":772,"crossfire_enemies":1,"flags":[],"shots":[{"tick":135580,"ms_before":-453,"weapon":"ak47","speed_u":41,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":22,"tick":149511,"place":"Main","killer_name":"B0oM202","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":617,"traded":true,"nearest_mate_dist_u":506,"crossfire_enemies":1,"flags":[],"shots":[{"tick":149509,"ms_before":-31,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}}]},{"round":23,"tick":153094,"place":"BombsiteB","killer_name":"Sagadash","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":614,"traded":false,"nearest_mate_dist_u":1195,"crossfire_enemies":1,"flags":[],"shots":[{"tick":153057,"ms_before":-578,"weapon":"m4a1_silencer","speed_u":77,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":153063,"ms_before":-484,"weapon":"m4a1_silencer","speed_u":72,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":153070,"ms_before":-375,"weapon":"m4a1_silencer","speed_u":51,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"right_arm","dmg_health":24,"vs_killer":true}},{"tick":153076,"ms_before":-281,"weapon":"m4a1_silencer","speed_u":17,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":24,"vs_killer":true}},{"tick":153082,"ms_before":-187,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null},{"tick":153089,"ms_before":-78,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":24,"tick":161836,"place":"Walkway","killer_name":"Sagadash","killer_weapon":"ak47","headshot":true,"holding":"MP9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":682,"traded":false,"nearest_mate_dist_u":1332,"crossfire_enemies":1,"flags":[],"shots":[{"tick":161809,"ms_before":-422,"weapon":"mp9","speed_u":160,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":51,"vs_killer":true}},{"tick":161814,"ms_before":-344,"weapon":"mp9","speed_u":13,"threshold_u":null,"posture":"STAND","hit":null},{"tick":161818,"ms_before":-281,"weapon":"mp9","speed_u":35,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":12,"vs_killer":true}},{"tick":161823,"ms_before":-203,"weapon":"mp9","speed_u":39,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":12,"vs_killer":true}}]},{"round":25,"tick":168021,"place":"Connector","killer_name":"gretskiy","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":439,"traded":false,"nearest_mate_dist_u":668,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":167989,"ms_before":-500,"weapon":"ak47","speed_u":157,"threshold_u":73,"posture":"STAND","hit":null},{"tick":167996,"ms_before":-391,"weapon":"ak47","speed_u":26,"threshold_u":73,"posture":"STAND","hit":null},{"tick":168002,"ms_before":-297,"weapon":"ak47","speed_u":21,"threshold_u":73,"posture":"STAND","hit":null},{"tick":168009,"ms_before":-187,"weapon":"ak47","speed_u":24,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"right_arm","dmg_health":27,"vs_killer":true}},{"tick":168015,"ms_before":-94,"weapon":"ak47","speed_u":27,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":168021,"ms_before":0,"weapon":"ak47","speed_u":16,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":26,"tick":175564,"place":"BombsiteB","killer_name":"ZV-Pipes","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":542,"traded":true,"nearest_mate_dist_u":517,"crossfire_enemies":1,"flags":[],"shots":[{"tick":175541,"ms_before":-359,"weapon":"m4a1_silencer","speed_u":21,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":85,"vs_killer":false}},{"tick":175547,"ms_before":-266,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":24,"vs_killer":false}},{"tick":175554,"ms_before":-156,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null},{"tick":175560,"ms_before":-62,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":31,"vs_killer":true}}]},{"round":28,"tick":192477,"place":"BombsiteA","killer_name":"vypa","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":839,"traded":false,"nearest_mate_dist_u":1245,"crossfire_enemies":1,"flags":[],"shots":[{"tick":192443,"ms_before":-531,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":192449,"ms_before":-437,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":192456,"ms_before":-328,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":192462,"ms_before":-234,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":192469,"ms_before":-125,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":192475,"ms_before":-31,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":22,"vs_killer":true}}]}]},{"steamid":"76561199063866110","name":"BORSCHETSKIY","team_num":2,"deaths_total":25,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":2,"MID_AIR_SHOT":1,"CROSSFIRED":1,"FAILED_COUNTER_STRAFE":3},"deaths":[{"round":1,"tick":6078,"place":"Middle","killer_name":"Sagadash","killer_weapon":"usp_silencer","headshot":true,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":276,"traded":true,"nearest_mate_dist_u":55,"crossfire_enemies":1,"flags":[],"shots":[{"tick":6012,"ms_before":-1031,"weapon":"glock","speed_u":240,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":2,"tick":9693,"place":"BombsiteB","killer_name":"Sagadash","killer_weapon":"mp9","headshot":false,"holding":"Galil AR","after_round_end":false,"non_combat_cause":null,"engage_dist_u":332,"traded":false,"nearest_mate_dist_u":280,"crossfire_enemies":1,"flags":[],"shots":[{"tick":9663,"ms_before":-469,"weapon":"galilar","speed_u":203,"threshold_u":73,"posture":"STAND","hit":null},{"tick":9669,"ms_before":-375,"weapon":"galilar","speed_u":88,"threshold_u":73,"posture":"STAND","hit":null},{"tick":9675,"ms_before":-281,"weapon":"galilar","speed_u":41,"threshold_u":73,"posture":"STAND","hit":null},{"tick":9680,"ms_before":-203,"weapon":"galilar","speed_u":51,"threshold_u":73,"posture":"STAND","hit":null},{"tick":9686,"ms_before":-109,"weapon":"galilar","speed_u":34,"threshold_u":73,"posture":"STAND","hit":null},{"tick":9692,"ms_before":-16,"weapon":"galilar","speed_u":51,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":3,"tick":16481,"place":"Bridge","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":true,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1220,"traded":false,"nearest_mate_dist_u":1114,"crossfire_enemies":1,"flags":[],"shots":[{"tick":16480,"ms_before":-16,"weapon":"deagle","speed_u":0,"threshold_u":78,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":33,"vs_killer":true}}]},{"round":4,"tick":26312,"place":"OutsideLong","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":true,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1094,"traded":false,"nearest_mate_dist_u":269,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":5,"tick":32412,"place":"OutsideLong","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":420,"traded":true,"nearest_mate_dist_u":177,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":32388,"ms_before":-375,"weapon":"ak47","speed_u":128,"threshold_u":73,"posture":"STAND","hit":null},{"tick":32394,"ms_before":-281,"weapon":"ak47","speed_u":126,"threshold_u":73,"posture":"STAND","hit":null},{"tick":32401,"ms_before":-172,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":32407,"ms_before":-78,"weapon":"ak47","speed_u":8,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":6,"tick":43135,"place":"Canal","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":true,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":272,"traded":false,"nearest_mate_dist_u":1424,"crossfire_enemies":1,"flags":[],"shots":[{"tick":43107,"ms_before":-437,"weapon":"deagle","speed_u":20,"threshold_u":78,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":42,"vs_killer":false}}]},{"round":8,"tick":61830,"place":"CTSpawn","killer_name":"gretskiy","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":true,"non_combat_cause":null,"engage_dist_u":549,"traded":false,"nearest_mate_dist_u":2400,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":9,"tick":65466,"place":"BombsiteB","killer_name":"vypa","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":560,"traded":false,"nearest_mate_dist_u":652,"crossfire_enemies":1,"flags":[],"shots":[{"tick":65428,"ms_before":-594,"weapon":"ak47","speed_u":77,"threshold_u":73,"posture":"STAND","hit":null},{"tick":65434,"ms_before":-500,"weapon":"ak47","speed_u":29,"threshold_u":73,"posture":"STAND","hit":null},{"tick":65441,"ms_before":-391,"weapon":"ak47","speed_u":34,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":65447,"ms_before":-297,"weapon":"ak47","speed_u":24,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":65453,"ms_before":-203,"weapon":"ak47","speed_u":27,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":65460,"ms_before":-94,"weapon":"ak47","speed_u":17,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":11,"tick":78786,"place":"Bridge","killer_name":"gretskiy","killer_weapon":"mp9","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":414,"traded":false,"nearest_mate_dist_u":1003,"crossfire_enemies":1,"flags":[],"shots":[{"tick":78757,"ms_before":-453,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":78763,"ms_before":-359,"weapon":"ak47","speed_u":41,"threshold_u":73,"posture":"STAND","hit":null},{"tick":78770,"ms_before":-250,"weapon":"ak47","speed_u":47,"threshold_u":73,"posture":"STAND","hit":null},{"tick":78776,"ms_before":-156,"weapon":"ak47","speed_u":22,"threshold_u":73,"posture":"STAND","hit":null},{"tick":78783,"ms_before":-47,"weapon":"ak47","speed_u":18,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":12,"tick":85425,"place":"Bridge","killer_name":"vypa","killer_weapon":"ak47","headshot":true,"holding":"Smoke Grenade","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1157,"traded":false,"nearest_mate_dist_u":222,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[]},{"round":13,"tick":94360,"place":"Bricks","killer_name":"gretskiy","killer_weapon":"glock","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":563,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":94336,"ms_before":-375,"weapon":"usp_silencer","speed_u":101,"threshold_u":null,"posture":"STAND","hit":null},{"tick":94352,"ms_before":-125,"weapon":"usp_silencer","speed_u":175,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":14,"tick":98388,"place":"BombsiteB","killer_name":"vypa","killer_weapon":"mac10","headshot":false,"holding":"Five-SeveN","after_round_end":false,"non_combat_cause":null,"engage_dist_u":403,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":98382,"ms_before":-94,"weapon":"fiveseven","speed_u":74,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":15,"tick":103229,"place":"BombsiteB","killer_name":"ZV-Pipes","killer_weapon":"mac10","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":272,"traded":false,"nearest_mate_dist_u":699,"crossfire_enemies":1,"flags":[],"shots":[{"tick":103193,"ms_before":-562,"weapon":"ak47","speed_u":123,"threshold_u":73,"posture":"STAND","hit":null},{"tick":103200,"ms_before":-453,"weapon":"ak47","speed_u":170,"threshold_u":73,"posture":"STAND","hit":null},{"tick":103206,"ms_before":-359,"weapon":"ak47","speed_u":66,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":103213,"ms_before":-250,"weapon":"ak47","speed_u":30,"threshold_u":73,"posture":"STAND","hit":null},{"tick":103219,"ms_before":-156,"weapon":"ak47","speed_u":99,"threshold_u":73,"posture":"STAND","hit":null},{"tick":103225,"ms_before":-62,"weapon":"ak47","speed_u":48,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"left_leg","dmg_health":26,"vs_killer":true}}]},{"round":16,"tick":109107,"place":"Canal","killer_name":"Sagadash","killer_weapon":"awp","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":362,"traded":true,"nearest_mate_dist_u":369,"crossfire_enemies":1,"flags":["MID_AIR_SHOT"],"shots":[{"tick":109091,"ms_before":-250,"weapon":"m4a1_silencer","speed_u":221,"threshold_u":76,"posture":"AIR","hit":null},{"tick":109097,"ms_before":-156,"weapon":"m4a1_silencer","speed_u":221,"threshold_u":76,"posture":"AIR","hit":null},{"tick":109103,"ms_before":-62,"weapon":"m4a1_silencer","speed_u":221,"threshold_u":76,"posture":"AIR","hit":null}]},{"round":17,"tick":114438,"place":"Connector","killer_name":"gretskiy","killer_weapon":"tec9","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":269,"traded":false,"nearest_mate_dist_u":629,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":18,"tick":118658,"place":"OutsideLong","killer_name":"ZV-Pipes","killer_weapon":"ak47","headshot":true,"holding":"FAMAS","after_round_end":false,"non_combat_cause":null,"engage_dist_u":123,"traded":false,"nearest_mate_dist_u":865,"crossfire_enemies":1,"flags":[],"shots":[{"tick":118650,"ms_before":-125,"weapon":"famas","speed_u":44,"threshold_u":75,"posture":"STAND","hit":null},{"tick":118656,"ms_before":-31,"weapon":"famas","speed_u":115,"threshold_u":75,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":83,"vs_killer":true}}]},{"round":20,"tick":136392,"place":"BombsiteB","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":451,"traded":false,"nearest_mate_dist_u":1299,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":136383,"ms_before":-141,"weapon":"m4a1_silencer","speed_u":221,"threshold_u":76,"posture":"STAND","hit":null},{"tick":136389,"ms_before":-47,"weapon":"m4a1_silencer","speed_u":68,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":21,"tick":141503,"place":"BombsiteB","killer_name":"vypa","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1166,"traded":false,"nearest_mate_dist_u":810,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":141487,"ms_before":-250,"weapon":"m4a1_silencer","speed_u":66,"threshold_u":76,"posture":"STAND","hit":null},{"tick":141493,"ms_before":-156,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null},{"tick":141500,"ms_before":-47,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":80,"vs_killer":false}}]},{"round":22,"tick":149177,"place":"Canal","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"Flashbang","after_round_end":false,"non_combat_cause":null,"engage_dist_u":473,"traded":false,"nearest_mate_dist_u":1078,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[]},{"round":23,"tick":152937,"place":"BombsiteB","killer_name":"Sagadash","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":666,"traded":false,"nearest_mate_dist_u":844,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":24,"tick":162528,"place":"Canal","killer_name":"B0oM202","killer_weapon":"ak47","headshot":true,"holding":"MP9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":440,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":162515,"ms_before":-203,"weapon":"mp9","speed_u":116,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":13,"vs_killer":true}},{"tick":162520,"ms_before":-125,"weapon":"mp9","speed_u":104,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":13,"vs_killer":true}},{"tick":162524,"ms_before":-62,"weapon":"mp9","speed_u":118,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":25,"tick":167360,"place":"Connector","killer_name":"B0oM202","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1557,"traded":false,"nearest_mate_dist_u":302,"crossfire_enemies":1,"flags":[],"shots":[{"tick":167350,"ms_before":-156,"weapon":"m4a1_silencer","speed_u":7,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":27,"vs_killer":true}},{"tick":167356,"ms_before":-62,"weapon":"m4a1_silencer","speed_u":67,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":26,"tick":175980,"place":"Connector","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":872,"traded":false,"nearest_mate_dist_u":526,"crossfire_enemies":1,"flags":[],"shots":[{"tick":175941,"ms_before":-609,"weapon":"m4a1_silencer","speed_u":7,"threshold_u":76,"posture":"STAND","hit":null},{"tick":175947,"ms_before":-516,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":23,"vs_killer":true}},{"tick":175954,"ms_before":-406,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":23,"vs_killer":true}},{"tick":175960,"ms_before":-312,"weapon":"m4a1_silencer","speed_u":35,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"left_arm","dmg_health":23,"vs_killer":true}},{"tick":175966,"ms_before":-219,"weapon":"m4a1_silencer","speed_u":63,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":23,"vs_killer":true}}]},{"round":28,"tick":193310,"place":"Main","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":true,"non_combat_cause":null,"engage_dist_u":280,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":193177,"ms_before":-2078,"weapon":"ak47","speed_u":59,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":193183,"ms_before":-1984,"weapon":"ak47","speed_u":62,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":193190,"ms_before":-1875,"weapon":"ak47","speed_u":68,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":193196,"ms_before":-1781,"weapon":"ak47","speed_u":72,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":193202,"ms_before":-1687,"weapon":"ak47","speed_u":71,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":193209,"ms_before":-1578,"weapon":"ak47","speed_u":73,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":29,"tick":195608,"place":"OutsideLong","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":868,"traded":false,"nearest_mate_dist_u":293,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":195602,"ms_before":-94,"weapon":"ak47","speed_u":120,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"left_leg","dmg_health":26,"vs_killer":true}}]}]},{"steamid":"76561198355400160","name":"iawia","team_num":2,"deaths_total":23,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":0,"MID_AIR_SHOT":0,"CROSSFIRED":1,"FAILED_COUNTER_STRAFE":2},"deaths":[{"round":1,"tick":6806,"place":"Heaven","killer_name":"B0oM202","killer_weapon":"usp_silencer","headshot":true,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":386,"traded":true,"nearest_mate_dist_u":144,"crossfire_enemies":1,"flags":[],"shots":[{"tick":6746,"ms_before":-937,"weapon":"glock","speed_u":56,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6757,"ms_before":-766,"weapon":"glock","speed_u":128,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6767,"ms_before":-609,"weapon":"glock","speed_u":19,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":12,"vs_killer":true}},{"tick":6778,"ms_before":-437,"weapon":"glock","speed_u":9,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":12,"vs_killer":true}},{"tick":6788,"ms_before":-281,"weapon":"glock","speed_u":114,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":12,"vs_killer":true}},{"tick":6798,"ms_before":-125,"weapon":"glock","speed_u":51,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":2,"tick":13798,"place":"Canal","killer_name":"gretskiy","killer_weapon":"mp9","headshot":false,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1491,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":13787,"ms_before":-172,"weapon":"mac10","speed_u":60,"threshold_u":null,"posture":"STAND","hit":null},{"tick":13792,"ms_before":-94,"weapon":"mac10","speed_u":65,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":3,"tick":16941,"place":"Canal","killer_name":"vypa","killer_weapon":"mp9","headshot":true,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":418,"traded":true,"nearest_mate_dist_u":575,"crossfire_enemies":1,"flags":[],"shots":[{"tick":16936,"ms_before":-78,"weapon":"deagle","speed_u":0,"threshold_u":78,"posture":"CROUCH","hit":null}]},{"round":4,"tick":27855,"place":"Bridge","killer_name":"Sagadash","killer_weapon":"galilar","headshot":true,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1049,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":27847,"ms_before":-125,"weapon":"deagle","speed_u":12,"threshold_u":78,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":35,"vs_killer":true}}]},{"round":5,"tick":35610,"place":"BombsiteB","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":846,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":35553,"ms_before":-891,"weapon":"ak47","speed_u":36,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":6,"tick":41662,"place":"Main","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1152,"traded":false,"nearest_mate_dist_u":1424,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":7,"tick":50068,"place":"Canal","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":656,"traded":false,"nearest_mate_dist_u":1378,"crossfire_enemies":1,"flags":[],"shots":[{"tick":50058,"ms_before":-156,"weapon":"ak47","speed_u":33,"threshold_u":73,"posture":"STAND","hit":null},{"tick":50064,"ms_before":-62,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":11,"tick":82986,"place":"Canal","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1537,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":82967,"ms_before":-297,"weapon":"ak47","speed_u":73,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":82974,"ms_before":-187,"weapon":"ak47","speed_u":20,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":82980,"ms_before":-94,"weapon":"ak47","speed_u":5,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":12,"tick":88307,"place":"BombsiteA","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1050,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":88292,"ms_before":-234,"weapon":"ak47","speed_u":12,"threshold_u":73,"posture":"STAND","hit":null},{"tick":88298,"ms_before":-141,"weapon":"ak47","speed_u":9,"threshold_u":73,"posture":"STAND","hit":null},{"tick":88305,"ms_before":-31,"weapon":"ak47","speed_u":16,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":13,"tick":92590,"place":"BackofB","killer_name":"vypa","killer_weapon":"glock","headshot":false,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1104,"traded":false,"nearest_mate_dist_u":598,"crossfire_enemies":1,"flags":[],"shots":[{"tick":92586,"ms_before":-62,"weapon":"usp_silencer","speed_u":31,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":14,"tick":97909,"place":"BombsiteB","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"Five-SeveN","after_round_end":false,"non_combat_cause":null,"engage_dist_u":284,"traded":false,"nearest_mate_dist_u":343,"crossfire_enemies":1,"flags":[],"shots":[{"tick":97895,"ms_before":-219,"weapon":"fiveseven","speed_u":80,"threshold_u":null,"posture":"STAND","hit":null},{"tick":97905,"ms_before":-62,"weapon":"fiveseven","speed_u":62,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":15,"tick":103534,"place":"BackofB","killer_name":"ZV-Pipes","killer_weapon":"mac10","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":676,"traded":false,"nearest_mate_dist_u":385,"crossfire_enemies":1,"flags":[],"shots":[{"tick":103528,"ms_before":-94,"weapon":"m4a1_silencer","speed_u":61,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":16,"tick":108051,"place":"Connector","killer_name":"gretskiy","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":614,"traded":true,"nearest_mate_dist_u":466,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":108019,"ms_before":-500,"weapon":"m4a1_silencer","speed_u":49,"threshold_u":76,"posture":"STAND","hit":null},{"tick":108025,"ms_before":-406,"weapon":"m4a1_silencer","speed_u":85,"threshold_u":76,"posture":"STAND","hit":null},{"tick":108032,"ms_before":-297,"weapon":"m4a1_silencer","speed_u":95,"threshold_u":76,"posture":"STAND","hit":null},{"tick":108038,"ms_before":-203,"weapon":"m4a1_silencer","speed_u":103,"threshold_u":76,"posture":"STAND","hit":null},{"tick":108044,"ms_before":-109,"weapon":"m4a1_silencer","speed_u":82,"threshold_u":76,"posture":"STAND","hit":null},{"tick":108051,"ms_before":0,"weapon":"m4a1_silencer","speed_u":8,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"head","dmg_health":45,"vs_killer":true}}]},{"round":18,"tick":117929,"place":"Middle","killer_name":"ZV-Pipes","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1148,"traded":false,"nearest_mate_dist_u":361,"crossfire_enemies":1,"flags":[],"shots":[{"tick":117799,"ms_before":-2031,"weapon":"m4a1_silencer","speed_u":10,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":22,"vs_killer":false}},{"tick":117805,"ms_before":-1937,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":28,"vs_killer":false}},{"tick":117811,"ms_before":-1844,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"right_leg","dmg_health":24,"vs_killer":false}},{"tick":117818,"ms_before":-1734,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null},{"tick":117824,"ms_before":-1641,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":28,"vs_killer":false}}]},{"round":19,"tick":130611,"place":"Bridge","killer_name":"B0oM202","killer_weapon":"mac10","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":700,"traded":false,"nearest_mate_dist_u":1082,"crossfire_enemies":1,"flags":[],"shots":[{"tick":130573,"ms_before":-594,"weapon":"m4a1_silencer","speed_u":6,"threshold_u":76,"posture":"STAND","hit":null},{"tick":130579,"ms_before":-500,"weapon":"m4a1_silencer","speed_u":51,"threshold_u":76,"posture":"STAND","hit":null},{"tick":130586,"ms_before":-391,"weapon":"m4a1_silencer","speed_u":2,"threshold_u":76,"posture":"STAND","hit":null},{"tick":130592,"ms_before":-297,"weapon":"m4a1_silencer","speed_u":7,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":130598,"ms_before":-203,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":24,"vs_killer":true}},{"tick":130605,"ms_before":-94,"weapon":"m4a1_silencer","speed_u":8,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":20,"tick":136907,"place":"Canal","killer_name":"vypa","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":296,"traded":true,"nearest_mate_dist_u":1143,"crossfire_enemies":1,"flags":[],"shots":[{"tick":136890,"ms_before":-266,"weapon":"m4a1_silencer","speed_u":160,"threshold_u":76,"posture":"STAND","hit":null},{"tick":136896,"ms_before":-172,"weapon":"m4a1_silencer","speed_u":36,"threshold_u":76,"posture":"STAND","hit":null},{"tick":136903,"ms_before":-62,"weapon":"m4a1_silencer","speed_u":27,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":25,"vs_killer":true}}]},{"round":22,"tick":146055,"place":"Middle","killer_name":"Sagadash","killer_weapon":"mac10","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":385,"traded":true,"nearest_mate_dist_u":346,"crossfire_enemies":1,"flags":[],"shots":[{"tick":146009,"ms_before":-719,"weapon":"ak47","speed_u":32,"threshold_u":73,"posture":"STAND","hit":null},{"tick":146015,"ms_before":-625,"weapon":"ak47","speed_u":67,"threshold_u":73,"posture":"STAND","hit":null},{"tick":146022,"ms_before":-516,"weapon":"ak47","speed_u":37,"threshold_u":73,"posture":"STAND","hit":null},{"tick":146028,"ms_before":-422,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":146035,"ms_before":-312,"weapon":"ak47","speed_u":42,"threshold_u":73,"posture":"STAND","hit":null},{"tick":146041,"ms_before":-219,"weapon":"ak47","speed_u":55,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":23,"tick":154569,"place":"Alley","killer_name":"vypa","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":687,"traded":false,"nearest_mate_dist_u":278,"crossfire_enemies":1,"flags":[],"shots":[{"tick":154532,"ms_before":-578,"weapon":"m4a1_silencer","speed_u":34,"threshold_u":76,"posture":"STAND","hit":null},{"tick":154538,"ms_before":-484,"weapon":"m4a1_silencer","speed_u":20,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":154544,"ms_before":-391,"weapon":"m4a1_silencer","speed_u":23,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":154551,"ms_before":-281,"weapon":"m4a1_silencer","speed_u":26,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":154557,"ms_before":-187,"weapon":"m4a1_silencer","speed_u":18,"threshold_u":76,"posture":"STAND","hit":null},{"tick":154564,"ms_before":-78,"weapon":"m4a1_silencer","speed_u":12,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":24,"tick":161962,"place":"Canal","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"MP9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":869,"traded":false,"nearest_mate_dist_u":300,"crossfire_enemies":1,"flags":[],"shots":[{"tick":161959,"ms_before":-47,"weapon":"mp9","speed_u":68,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":25,"tick":168100,"place":"BombsiteB","killer_name":"gretskiy","killer_weapon":"ak47","headshot":false,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":273,"traded":false,"nearest_mate_dist_u":1213,"crossfire_enemies":1,"flags":[],"shots":[{"tick":168046,"ms_before":-844,"weapon":"awp","speed_u":23,"threshold_u":68,"posture":"CROUCH","hit":null}]},{"round":26,"tick":175832,"place":"BackofB","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":985,"traded":false,"nearest_mate_dist_u":379,"crossfire_enemies":1,"flags":[],"shots":[{"tick":175703,"ms_before":-2016,"weapon":"awp","speed_u":0,"threshold_u":34,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":110,"vs_killer":false}}]},{"round":27,"tick":183629,"place":"Middle","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":929,"traded":false,"nearest_mate_dist_u":718,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":28,"tick":190840,"place":"Main","killer_name":"Sagadash","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":522,"traded":true,"nearest_mate_dist_u":70,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":190811,"ms_before":-453,"weapon":"ak47","speed_u":215,"threshold_u":73,"posture":"STAND","hit":null},{"tick":190817,"ms_before":-359,"weapon":"ak47","speed_u":161,"threshold_u":73,"posture":"STAND","hit":null},{"tick":190824,"ms_before":-250,"weapon":"ak47","speed_u":81,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":190830,"ms_before":-156,"weapon":"ak47","speed_u":45,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":190836,"ms_before":-62,"weapon":"ak47","speed_u":22,"threshold_u":73,"posture":"CROUCH","hit":null}]}]},{"steamid":"76561197960705578","name":"nax","team_num":2,"deaths_total":17,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":0,"MID_AIR_SHOT":0,"CROSSFIRED":0,"FAILED_COUNTER_STRAFE":1},"deaths":[{"round":1,"tick":6487,"place":"Heaven","killer_name":"B0oM202","killer_weapon":"usp_silencer","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":556,"traded":false,"nearest_mate_dist_u":184,"crossfire_enemies":1,"flags":[],"shots":[{"tick":6467,"ms_before":-312,"weapon":"usp_silencer","speed_u":157,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":126,"vs_killer":false}},{"tick":6478,"ms_before":-141,"weapon":"usp_silencer","speed_u":106,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":2,"tick":11620,"place":"Canal","killer_name":"Sagadash","killer_weapon":"galilar","headshot":true,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":346,"traded":false,"nearest_mate_dist_u":593,"crossfire_enemies":1,"flags":[],"shots":[{"tick":11602,"ms_before":-281,"weapon":"mac10","speed_u":102,"threshold_u":null,"posture":"STAND","hit":null},{"tick":11607,"ms_before":-203,"weapon":"mac10","speed_u":118,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":14,"vs_killer":true}},{"tick":11612,"ms_before":-125,"weapon":"mac10","speed_u":59,"threshold_u":null,"posture":"STAND","hit":null},{"tick":11616,"ms_before":-62,"weapon":"mac10","speed_u":34,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":3,"tick":21580,"place":"OutsideLong","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":false,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1146,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":21574,"ms_before":-94,"weapon":"deagle","speed_u":27,"threshold_u":78,"posture":"CROUCH","hit":null}]},{"round":4,"tick":27681,"place":"MidDoors","killer_name":"Sagadash","killer_weapon":"galilar","headshot":false,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":172,"traded":false,"nearest_mate_dist_u":964,"crossfire_enemies":1,"flags":[],"shots":[{"tick":27636,"ms_before":-703,"weapon":"glock","speed_u":133,"threshold_u":null,"posture":"STAND","hit":null},{"tick":27648,"ms_before":-516,"weapon":"glock","speed_u":71,"threshold_u":null,"posture":"CROUCH","hit":null},{"tick":27658,"ms_before":-359,"weapon":"glock","speed_u":45,"threshold_u":null,"posture":"CROUCH","hit":null},{"tick":27672,"ms_before":-141,"weapon":"glock","speed_u":0,"threshold_u":null,"posture":"CROUCH","hit":null}]},{"round":5,"tick":32649,"place":"BombsiteB","killer_name":"gretskiy","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":739,"traded":true,"nearest_mate_dist_u":220,"crossfire_enemies":1,"flags":[],"shots":[{"tick":32614,"ms_before":-547,"weapon":"ak47","speed_u":71,"threshold_u":73,"posture":"STAND","hit":null},{"tick":32620,"ms_before":-453,"weapon":"ak47","speed_u":39,"threshold_u":73,"posture":"STAND","hit":null},{"tick":32627,"ms_before":-344,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":33,"vs_killer":true}},{"tick":32633,"ms_before":-250,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":32639,"ms_before":-156,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":32646,"ms_before":-47,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":6,"tick":38750,"place":"Bridge","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"Tec-9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":634,"traded":false,"nearest_mate_dist_u":266,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":9,"tick":67181,"place":"BombsiteB","killer_name":"Sagadash","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":479,"traded":false,"nearest_mate_dist_u":927,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":67166,"ms_before":-234,"weapon":"ak47","speed_u":212,"threshold_u":73,"posture":"STAND","hit":null},{"tick":67173,"ms_before":-125,"weapon":"ak47","speed_u":95,"threshold_u":73,"posture":"STAND","hit":null},{"tick":67179,"ms_before":-31,"weapon":"ak47","speed_u":27,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"left_arm","dmg_health":27,"vs_killer":true}}]},{"round":11,"tick":82497,"place":"OutsideLong","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1032,"traded":false,"nearest_mate_dist_u":2928,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":12,"tick":86442,"place":"Bridge","killer_name":"nax","killer_weapon":"inferno","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":"SELF_OR_WORLD","engage_dist_u":null,"traded":false,"nearest_mate_dist_u":822,"flags":[],"shots":[]},{"round":13,"tick":92372,"place":"Canal","killer_name":"ZV-Pipes","killer_weapon":"glock","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":291,"traded":false,"nearest_mate_dist_u":1381,"crossfire_enemies":1,"flags":[],"shots":[{"tick":92297,"ms_before":-1172,"weapon":"usp_silencer","speed_u":53,"threshold_u":null,"posture":"STAND","hit":null},{"tick":92308,"ms_before":-1000,"weapon":"usp_silencer","speed_u":0,"threshold_u":null,"posture":"CROUCH","hit":null},{"tick":92320,"ms_before":-812,"weapon":"usp_silencer","speed_u":12,"threshold_u":null,"posture":"STAND","hit":null},{"tick":92334,"ms_before":-594,"weapon":"usp_silencer","speed_u":57,"threshold_u":null,"posture":"STAND","hit":null},{"tick":92345,"ms_before":-422,"weapon":"usp_silencer","speed_u":39,"threshold_u":null,"posture":"STAND","hit":null},{"tick":92356,"ms_before":-250,"weapon":"usp_silencer","speed_u":8,"threshold_u":null,"posture":"CROUCH","hit":null}]},{"round":14,"tick":98078,"place":"Middle","killer_name":"ZV-Pipes","killer_weapon":"mac10","headshot":true,"holding":"P250","after_round_end":false,"non_combat_cause":null,"engage_dist_u":481,"traded":false,"nearest_mate_dist_u":1270,"crossfire_enemies":1,"flags":[],"shots":[{"tick":98063,"ms_before":-234,"weapon":"p250","speed_u":240,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":21,"vs_killer":true}},{"tick":98072,"ms_before":-94,"weapon":"p250","speed_u":104,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":20,"tick":134803,"place":"Canal","killer_name":"gretskiy","killer_weapon":"ak47","headshot":false,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":517,"traded":false,"nearest_mate_dist_u":1069,"crossfire_enemies":1,"flags":[],"shots":[{"tick":134780,"ms_before":-359,"weapon":"awp","speed_u":0,"threshold_u":34,"posture":"STAND","hit":{"hitgroup":"right_leg","dmg_health":85,"vs_killer":true}}]},{"round":22,"tick":148773,"place":"Walkway","killer_name":"vypa","killer_weapon":"ak47","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":798,"traded":true,"nearest_mate_dist_u":275,"crossfire_enemies":1,"flags":[],"shots":[{"tick":148770,"ms_before":-47,"weapon":"ak47","speed_u":42,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":23,"tick":156712,"place":"Tunnel","killer_name":"Sagadash","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":true,"non_combat_cause":null,"engage_dist_u":504,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":156699,"ms_before":-203,"weapon":"ak47","speed_u":73,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":156705,"ms_before":-109,"weapon":"ak47","speed_u":71,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":156711,"ms_before":-16,"weapon":"ak47","speed_u":70,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":24,"tick":161448,"place":"BombsiteA","killer_name":"vypa","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":679,"traded":false,"nearest_mate_dist_u":870,"crossfire_enemies":1,"flags":[],"shots":[{"tick":161415,"ms_before":-516,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":24,"vs_killer":false}},{"tick":161421,"ms_before":-422,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161428,"ms_before":-312,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161434,"ms_before":-219,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161440,"ms_before":-125,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161447,"ms_before":-16,"weapon":"m4a1_silencer","speed_u":11,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"right_leg","dmg_health":10,"vs_killer":true}}]},{"round":27,"tick":185049,"place":"Walkway","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":831,"traded":false,"nearest_mate_dist_u":1054,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":28,"tick":191884,"place":"Walkway","killer_name":"vypa","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":611,"traded":false,"nearest_mate_dist_u":627,"crossfire_enemies":1,"flags":[],"shots":[]}]},{"steamid":"76561198970420311","name":"Twistyyz","team_num":2,"deaths_total":21,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":0,"MID_AIR_SHOT":0,"CROSSFIRED":2,"FAILED_COUNTER_STRAFE":3},"deaths":[{"round":2,"tick":9819,"place":"BombsiteB","killer_name":"vypa","killer_weapon":"fiveseven","headshot":true,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":523,"traded":false,"nearest_mate_dist_u":1785,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":9795,"ms_before":-375,"weapon":"mac10","speed_u":201,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":14,"vs_killer":false}},{"tick":9800,"ms_before":-297,"weapon":"mac10","speed_u":151,"threshold_u":null,"posture":"STAND","hit":null},{"tick":9805,"ms_before":-219,"weapon":"mac10","speed_u":10,"threshold_u":null,"posture":"STAND","hit":null},{"tick":9809,"ms_before":-156,"weapon":"mac10","speed_u":58,"threshold_u":null,"posture":"STAND","hit":null},{"tick":9814,"ms_before":-78,"weapon":"mac10","speed_u":104,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":14,"vs_killer":false}},{"tick":9819,"ms_before":0,"weapon":"mac10","speed_u":15,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":14,"vs_killer":false}}]},{"round":3,"tick":17050,"place":"OutsideLong","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":false,"holding":"Tec-9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1172,"traded":false,"nearest_mate_dist_u":1648,"crossfire_enemies":1,"flags":[],"shots":[{"tick":17021,"ms_before":-453,"weapon":"tec9","speed_u":10,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":17,"vs_killer":true}},{"tick":17037,"ms_before":-203,"weapon":"tec9","speed_u":36,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":17,"vs_killer":true}}]},{"round":4,"tick":27463,"place":"OutsideLong","killer_name":"gretskiy","killer_weapon":"m4a1_silencer","headshot":false,"holding":"P250","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1328,"traded":false,"nearest_mate_dist_u":1683,"crossfire_enemies":1,"flags":[],"shots":[{"tick":27436,"ms_before":-422,"weapon":"p250","speed_u":91,"threshold_u":null,"posture":"STAND","hit":null},{"tick":27447,"ms_before":-250,"weapon":"p250","speed_u":108,"threshold_u":null,"posture":"STAND","hit":null},{"tick":27458,"ms_before":-78,"weapon":"p250","speed_u":124,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":5,"tick":31641,"place":"BombsiteB","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":226,"traded":false,"nearest_mate_dist_u":441,"crossfire_enemies":1,"flags":[],"shots":[{"tick":31609,"ms_before":-500,"weapon":"ak47","speed_u":215,"threshold_u":73,"posture":"STAND","hit":null},{"tick":31616,"ms_before":-391,"weapon":"ak47","speed_u":59,"threshold_u":73,"posture":"STAND","hit":null},{"tick":31622,"ms_before":-297,"weapon":"ak47","speed_u":48,"threshold_u":73,"posture":"STAND","hit":null},{"tick":31629,"ms_before":-187,"weapon":"ak47","speed_u":49,"threshold_u":73,"posture":"STAND","hit":null},{"tick":31635,"ms_before":-94,"weapon":"ak47","speed_u":60,"threshold_u":73,"posture":"STAND","hit":null},{"tick":31641,"ms_before":0,"weapon":"ak47","speed_u":68,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":6,"tick":39612,"place":"BombsiteB","killer_name":"B0oM202","killer_weapon":"m4a1_silencer","headshot":false,"holding":"Tec-9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":668,"traded":false,"nearest_mate_dist_u":1018,"crossfire_enemies":1,"flags":[],"shots":[{"tick":39597,"ms_before":-234,"weapon":"tec9","speed_u":96,"threshold_u":null,"posture":"STAND","hit":null},{"tick":39610,"ms_before":-31,"weapon":"tec9","speed_u":59,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":8,"tick":55664,"place":"BombsiteB","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":985,"traded":false,"nearest_mate_dist_u":1379,"crossfire_enemies":1,"flags":[],"shots":[{"tick":55661,"ms_before":-47,"weapon":"ak47","speed_u":76,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":109,"vs_killer":false}}]},{"round":9,"tick":65361,"place":"BombsiteB","killer_name":"vypa","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":398,"traded":false,"nearest_mate_dist_u":394,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":65351,"ms_before":-156,"weapon":"ak47","speed_u":119,"threshold_u":73,"posture":"STAND","hit":null},{"tick":65357,"ms_before":-62,"weapon":"ak47","speed_u":54,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":11,"tick":81349,"place":"Canal","killer_name":"ZV-Pipes","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1003,"traded":false,"nearest_mate_dist_u":124,"crossfire_enemies":1,"flags":[],"shots":[{"tick":81282,"ms_before":-1047,"weapon":"ak47","speed_u":16,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":12,"tick":85562,"place":"Bridge","killer_name":"vypa","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1167,"traded":false,"nearest_mate_dist_u":384,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":13,"tick":93851,"place":"Connector","killer_name":"gretskiy","killer_weapon":"glock","headshot":true,"holding":"Dual Berettas","after_round_end":false,"non_combat_cause":null,"engage_dist_u":543,"traded":false,"nearest_mate_dist_u":825,"crossfire_enemies":1,"flags":[],"shots":[{"tick":93827,"ms_before":-375,"weapon":"elite","speed_u":212,"threshold_u":null,"posture":"STAND","hit":null},{"tick":93837,"ms_before":-219,"weapon":"elite","speed_u":199,"threshold_u":null,"posture":"STAND","hit":null},{"tick":93846,"ms_before":-78,"weapon":"elite","speed_u":36,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":17,"vs_killer":true}}]},{"round":14,"tick":97716,"place":"PalaceInterior","killer_name":"Sagadash","killer_weapon":"mac10","headshot":false,"holding":"Five-SeveN","after_round_end":false,"non_combat_cause":null,"engage_dist_u":320,"traded":true,"nearest_mate_dist_u":773,"crossfire_enemies":1,"flags":[],"shots":[{"tick":97695,"ms_before":-328,"weapon":"fiveseven","speed_u":4,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":25,"vs_killer":true}},{"tick":97705,"ms_before":-172,"weapon":"fiveseven","speed_u":58,"threshold_u":null,"posture":"STAND","hit":null},{"tick":97715,"ms_before":-16,"weapon":"fiveseven","speed_u":55,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":16,"tick":109196,"place":"Main","killer_name":"Sagadash","killer_weapon":"tec9","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":341,"traded":true,"nearest_mate_dist_u":1032,"crossfire_enemies":1,"flags":[],"shots":[{"tick":109178,"ms_before":-281,"weapon":"ak47","speed_u":173,"threshold_u":73,"posture":"STAND","hit":null},{"tick":109184,"ms_before":-187,"weapon":"ak47","speed_u":157,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":109191,"ms_before":-78,"weapon":"ak47","speed_u":24,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":18,"tick":119735,"place":"Canal","killer_name":"B0oM202","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":708,"traded":false,"nearest_mate_dist_u":882,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":119734,"ms_before":-16,"weapon":"m4a1_silencer","speed_u":206,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":20,"tick":137281,"place":"Canal","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1322,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":137273,"ms_before":-125,"weapon":"m4a1_silencer","speed_u":32,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":22,"vs_killer":true}}]},{"round":21,"tick":142613,"place":"Ruins","killer_name":"B0oM202","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":254,"traded":false,"nearest_mate_dist_u":1387,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":23,"tick":155187,"place":"Bridge","killer_name":"ZV-Pipes","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":462,"traded":false,"nearest_mate_dist_u":1884,"crossfire_enemies":1,"flags":[],"shots":[{"tick":155170,"ms_before":-266,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":155177,"ms_before":-156,"weapon":"ak47","speed_u":37,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":155183,"ms_before":-62,"weapon":"ak47","speed_u":33,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}}]},{"round":24,"tick":161360,"place":"Heaven","killer_name":"vypa","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":855,"traded":false,"nearest_mate_dist_u":568,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":161262,"ms_before":-1531,"weapon":"m4a1_silencer","speed_u":36,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161269,"ms_before":-1422,"weapon":"m4a1_silencer","speed_u":41,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161275,"ms_before":-1328,"weapon":"m4a1_silencer","speed_u":46,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161282,"ms_before":-1219,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161288,"ms_before":-1125,"weapon":"m4a1_silencer","speed_u":57,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":161294,"ms_before":-1031,"weapon":"m4a1_silencer","speed_u":62,"threshold_u":76,"posture":"CROUCH","hit":null}]},{"round":26,"tick":178026,"place":"BombsiteB","killer_name":"B0oM202","killer_weapon":"ak47","headshot":true,"holding":"AWP","after_round_end":true,"non_combat_cause":null,"engage_dist_u":213,"traded":true,"nearest_mate_dist_u":389,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":27,"tick":186106,"place":"Heaven","killer_name":"vypa","killer_weapon":"ak47","headshot":false,"holding":"Paracord Knife","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1038,"traded":false,"nearest_mate_dist_u":1295,"crossfire_enemies":1,"flags":[],"shots":[{"tick":186093,"ms_before":-203,"weapon":"awp","speed_u":0,"threshold_u":34,"posture":"STAND","hit":null}]},{"round":28,"tick":192372,"place":"BombsiteA","killer_name":"gretskiy","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":371,"traded":false,"nearest_mate_dist_u":597,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":192341,"ms_before":-484,"weapon":"ak47","speed_u":147,"threshold_u":73,"posture":"STAND","hit":null},{"tick":192348,"ms_before":-375,"weapon":"ak47","speed_u":28,"threshold_u":73,"posture":"STAND","hit":null},{"tick":192354,"ms_before":-281,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":192360,"ms_before":-187,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":192367,"ms_before":-78,"weapon":"ak47","speed_u":72,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":29,"tick":197688,"place":"BombsiteB","killer_name":"B0oM202","killer_weapon":"ak47","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1015,"traded":false,"nearest_mate_dist_u":1441,"crossfire_enemies":1,"flags":[],"shots":[{"tick":197661,"ms_before":-422,"weapon":"ak47","speed_u":73,"threshold_u":73,"posture":"STAND","hit":null},{"tick":197667,"ms_before":-328,"weapon":"ak47","speed_u":43,"threshold_u":73,"posture":"STAND","hit":null},{"tick":197673,"ms_before":-234,"weapon":"ak47","speed_u":56,"threshold_u":73,"posture":"STAND","hit":null},{"tick":197680,"ms_before":-125,"weapon":"ak47","speed_u":66,"threshold_u":73,"posture":"STAND","hit":null},{"tick":197686,"ms_before":-31,"weapon":"ak47","speed_u":74,"threshold_u":73,"posture":"STAND","hit":null}]}]},{"steamid":"76561199820034475","name":"B0oM202","team_num":3,"deaths_total":20,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":1,"MID_AIR_SHOT":0,"CROSSFIRED":3,"FAILED_COUNTER_STRAFE":4},"deaths":[{"round":1,"tick":6819,"place":"Tunnel","killer_name":"Twistyyz","killer_weapon":"glock","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":326,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":6795,"ms_before":-375,"weapon":"usp_silencer","speed_u":56,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6806,"ms_before":-203,"weapon":"usp_silencer","speed_u":27,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":130,"vs_killer":false}},{"tick":6817,"ms_before":-31,"weapon":"usp_silencer","speed_u":101,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":2,"tick":13368,"place":"Connector","killer_name":"iawia","killer_weapon":"hegrenade","headshot":false,"holding":"MP9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":197,"traded":false,"nearest_mate_dist_u":32,"crossfire_enemies":0,"flags":[],"shots":[]},{"round":5,"tick":32433,"place":"BombsiteB","killer_name":"nax","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":316,"traded":true,"nearest_mate_dist_u":785,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":32400,"ms_before":-516,"weapon":"m4a1_silencer","speed_u":17,"threshold_u":76,"posture":"STAND","hit":null},{"tick":32406,"ms_before":-422,"weapon":"m4a1_silencer","speed_u":21,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":25,"vs_killer":false}},{"tick":32412,"ms_before":-328,"weapon":"m4a1_silencer","speed_u":26,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"head","dmg_health":87,"vs_killer":false}},{"tick":32419,"ms_before":-219,"weapon":"m4a1_silencer","speed_u":29,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":32425,"ms_before":-125,"weapon":"m4a1_silencer","speed_u":17,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":32432,"ms_before":-16,"weapon":"m4a1_silencer","speed_u":22,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"left_leg","dmg_health":26,"vs_killer":false}}]},{"round":7,"tick":50740,"place":"Canal","killer_name":"_BigHoss_","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":590,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":50705,"ms_before":-547,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":50711,"ms_before":-453,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":50717,"ms_before":-359,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":50724,"ms_before":-250,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":50730,"ms_before":-156,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":50737,"ms_before":-47,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}}]},{"round":8,"tick":55661,"place":"BombsiteB","killer_name":"Twistyyz","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":539,"traded":true,"nearest_mate_dist_u":547,"crossfire_enemies":1,"flags":[],"shots":[{"tick":55655,"ms_before":-94,"weapon":"m4a1_silencer","speed_u":47,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":9,"tick":65062,"place":"BackofB","killer_name":"nax","killer_weapon":"awp","headshot":false,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1138,"traded":false,"nearest_mate_dist_u":585,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":13,"tick":93865,"place":"BombsiteB","killer_name":"BORSCHETSKIY","killer_weapon":"usp_silencer","headshot":true,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":520,"traded":false,"nearest_mate_dist_u":337,"crossfire_enemies":1,"flags":[],"shots":[{"tick":93726,"ms_before":-2172,"weapon":"glock","speed_u":198,"threshold_u":null,"posture":"STAND","hit":null},{"tick":93738,"ms_before":-1984,"weapon":"glock","speed_u":81,"threshold_u":null,"posture":"STAND","hit":null},{"tick":93747,"ms_before":-1844,"weapon":"glock","speed_u":171,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":98,"vs_killer":false}},{"tick":93757,"ms_before":-1687,"weapon":"glock","speed_u":31,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":98,"vs_killer":false}},{"tick":93768,"ms_before":-1516,"weapon":"glock","speed_u":40,"threshold_u":null,"posture":"CROUCH","hit":null},{"tick":93777,"ms_before":-1375,"weapon":"glock","speed_u":47,"threshold_u":null,"posture":"CROUCH","hit":null}]},{"round":14,"tick":98266,"place":"BombsiteB","killer_name":"BORSCHETSKIY","killer_weapon":"fiveseven","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":528,"traded":true,"nearest_mate_dist_u":693,"crossfire_enemies":1,"flags":[],"shots":[{"tick":98250,"ms_before":-250,"weapon":"ak47","speed_u":40,"threshold_u":73,"posture":"STAND","hit":null},{"tick":98257,"ms_before":-141,"weapon":"ak47","speed_u":43,"threshold_u":73,"posture":"STAND","hit":null},{"tick":98263,"ms_before":-47,"weapon":"ak47","speed_u":22,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":15,"tick":102510,"place":"BombsiteB","killer_name":"BORSCHETSKIY","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":771,"traded":false,"nearest_mate_dist_u":449,"crossfire_enemies":1,"flags":[],"shots":[{"tick":102502,"ms_before":-125,"weapon":"ak47","speed_u":29,"threshold_u":73,"posture":"STAND","hit":null},{"tick":102509,"ms_before":-16,"weapon":"ak47","speed_u":6,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}}]},{"round":16,"tick":107803,"place":"Main","killer_name":"Twistyyz","killer_weapon":"ak47","headshot":false,"holding":"Galil AR","after_round_end":false,"non_combat_cause":null,"engage_dist_u":568,"traded":false,"nearest_mate_dist_u":168,"crossfire_enemies":1,"flags":[],"shots":[{"tick":107791,"ms_before":-187,"weapon":"galilar","speed_u":30,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":22,"vs_killer":true}},{"tick":107797,"ms_before":-94,"weapon":"galilar","speed_u":35,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":17,"tick":115141,"place":"OutsideLong","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1007,"traded":false,"nearest_mate_dist_u":1063,"crossfire_enemies":1,"flags":[],"shots":[{"tick":115139,"ms_before":-31,"weapon":"deagle","speed_u":12,"threshold_u":78,"posture":"CROUCH","hit":{"hitgroup":"left_leg","dmg_health":28,"vs_killer":true}}]},{"round":18,"tick":122462,"place":"Walkway","killer_name":"nax","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":622,"traded":false,"nearest_mate_dist_u":1101,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":122457,"ms_before":-78,"weapon":"ak47","speed_u":106,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":19,"tick":132103,"place":"Ruins","killer_name":"BORSCHETSKIY","killer_weapon":"m4a1_silencer","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1007,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":132102,"ms_before":-16,"weapon":"m4a1_silencer","speed_u":105,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":21,"tick":143518,"place":"Middle","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":487,"traded":false,"nearest_mate_dist_u":208,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":143501,"ms_before":-266,"weapon":"ak47","speed_u":90,"threshold_u":73,"posture":"STAND","hit":null},{"tick":143507,"ms_before":-172,"weapon":"ak47","speed_u":18,"threshold_u":73,"posture":"STAND","hit":null},{"tick":143514,"ms_before":-62,"weapon":"ak47","speed_u":53,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":22,"tick":149760,"place":"Main","killer_name":"Twistyyz","killer_weapon":"m4a1_silencer","headshot":false,"holding":"Glock-18","after_round_end":true,"non_combat_cause":null,"engage_dist_u":899,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":149674,"ms_before":-1344,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":149680,"ms_before":-1250,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":149687,"ms_before":-1141,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":149693,"ms_before":-1047,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":149700,"ms_before":-937,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":149706,"ms_before":-844,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":23,"tick":155564,"place":"BombsiteB","killer_name":"nax","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1074,"traded":false,"nearest_mate_dist_u":1037,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":155542,"ms_before":-344,"weapon":"ak47","speed_u":187,"threshold_u":73,"posture":"STAND","hit":null},{"tick":155548,"ms_before":-250,"weapon":"ak47","speed_u":50,"threshold_u":73,"posture":"STAND","hit":null},{"tick":155555,"ms_before":-141,"weapon":"ak47","speed_u":30,"threshold_u":73,"posture":"STAND","hit":null},{"tick":155561,"ms_before":-47,"weapon":"ak47","speed_u":16,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":25,"tick":167875,"place":"Canal","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"Talon Knife","after_round_end":false,"non_combat_cause":null,"engage_dist_u":870,"traded":true,"nearest_mate_dist_u":1342,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[]},{"round":26,"tick":178076,"place":"BombsiteB","killer_name":"nax","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":true,"non_combat_cause":null,"engage_dist_u":577,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":178020,"ms_before":-875,"weapon":"ak47","speed_u":78,"threshold_u":73,"posture":"STAND","hit":null},{"tick":178026,"ms_before":-781,"weapon":"ak47","speed_u":61,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":142,"vs_killer":false}},{"tick":178033,"ms_before":-672,"weapon":"ak47","speed_u":53,"threshold_u":73,"posture":"STAND","hit":null},{"tick":178039,"ms_before":-578,"weapon":"ak47","speed_u":8,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":178045,"ms_before":-484,"weapon":"ak47","speed_u":13,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":27,"tick":186958,"place":"BombsiteA","killer_name":"_BigHoss_","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1282,"traded":false,"nearest_mate_dist_u":826,"crossfire_enemies":1,"flags":[],"shots":[{"tick":186942,"ms_before":-250,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":186949,"ms_before":-141,"weapon":"ak47","speed_u":9,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":186955,"ms_before":-47,"weapon":"ak47","speed_u":12,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":29,"tick":200390,"place":"BackofB","killer_name":"_BigHoss_","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":183,"traded":false,"nearest_mate_dist_u":701,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":200385,"ms_before":-78,"weapon":"ak47","speed_u":44,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":34,"vs_killer":false}}]}]},{"steamid":"76561199084931600","name":"gretskiy","team_num":3,"deaths_total":20,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":1,"MID_AIR_SHOT":0,"CROSSFIRED":1,"FAILED_COUNTER_STRAFE":4},"deaths":[{"round":1,"tick":5397,"place":"Middle","killer_name":"BORSCHETSKIY","killer_weapon":"glock","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":73,"traded":false,"nearest_mate_dist_u":601,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":5380,"ms_before":-266,"weapon":"usp_silencer","speed_u":112,"threshold_u":null,"posture":"STAND","hit":null},{"tick":5391,"ms_before":-94,"weapon":"usp_silencer","speed_u":169,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":3,"tick":18549,"place":"Main","killer_name":"_BigHoss_","killer_weapon":"mp9","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":455,"traded":true,"nearest_mate_dist_u":397,"crossfire_enemies":1,"flags":[],"shots":[{"tick":18528,"ms_before":-328,"weapon":"m4a1_silencer","speed_u":74,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":18534,"ms_before":-234,"weapon":"m4a1_silencer","speed_u":74,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":25,"vs_killer":true}},{"tick":18541,"ms_before":-125,"weapon":"m4a1_silencer","speed_u":11,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":25,"vs_killer":true}},{"tick":18547,"ms_before":-31,"weapon":"m4a1_silencer","speed_u":15,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":25,"vs_killer":true}}]},{"round":5,"tick":32720,"place":"BombsiteB","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":666,"traded":true,"nearest_mate_dist_u":598,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":32695,"ms_before":-391,"weapon":"m4a1_silencer","speed_u":127,"threshold_u":76,"posture":"STAND","hit":null},{"tick":32701,"ms_before":-297,"weapon":"m4a1_silencer","speed_u":85,"threshold_u":76,"posture":"STAND","hit":null},{"tick":32708,"ms_before":-187,"weapon":"m4a1_silencer","speed_u":2,"threshold_u":76,"posture":"STAND","hit":null},{"tick":32714,"ms_before":-94,"weapon":"m4a1_silencer","speed_u":8,"threshold_u":76,"posture":"CROUCH","hit":null}]},{"round":7,"tick":50330,"place":"SnipersNest","killer_name":"Twistyyz","killer_weapon":"ak47","headshot":true,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1422,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":9,"tick":66134,"place":"Alley","killer_name":"nax","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":865,"traded":false,"nearest_mate_dist_u":604,"crossfire_enemies":1,"flags":[],"shots":[{"tick":66096,"ms_before":-594,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":26,"vs_killer":true}},{"tick":66103,"ms_before":-484,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":66109,"ms_before":-391,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":33,"vs_killer":true}},{"tick":66116,"ms_before":-281,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"right_arm","dmg_health":26,"vs_killer":true}},{"tick":66122,"ms_before":-187,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":66128,"ms_before":-94,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":10,"tick":72484,"place":"Canal","killer_name":"nax","killer_weapon":"awp","headshot":false,"holding":"MP9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1136,"traded":false,"nearest_mate_dist_u":946,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":12,"tick":86417,"place":"MidDoors","killer_name":"nax","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":402,"traded":false,"nearest_mate_dist_u":1290,"crossfire_enemies":1,"flags":[],"shots":[{"tick":86404,"ms_before":-203,"weapon":"ak47","speed_u":70,"threshold_u":73,"posture":"STAND","hit":null},{"tick":86410,"ms_before":-109,"weapon":"ak47","speed_u":47,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":27,"vs_killer":true}},{"tick":86417,"ms_before":0,"weapon":"ak47","speed_u":39,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}}]},{"round":15,"tick":102145,"place":"Canal","killer_name":"BORSCHETSKIY","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":926,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":102139,"ms_before":-94,"weapon":"ak47","speed_u":114,"threshold_u":73,"posture":"STAND","hit":null},{"tick":102145,"ms_before":0,"weapon":"ak47","speed_u":39,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":16,"tick":108199,"place":"Canal","killer_name":"_BigHoss_","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":477,"traded":false,"nearest_mate_dist_u":1306,"crossfire_enemies":1,"flags":[],"shots":[{"tick":108198,"ms_before":-16,"weapon":"ak47","speed_u":56,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":17,"tick":115213,"place":"BombsiteB","killer_name":"Twistyyz","killer_weapon":"mp9","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":811,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":115180,"ms_before":-516,"weapon":"m4a1_silencer","speed_u":7,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":24,"vs_killer":true}},{"tick":115186,"ms_before":-422,"weapon":"m4a1_silencer","speed_u":22,"threshold_u":76,"posture":"STAND","hit":null},{"tick":115192,"ms_before":-328,"weapon":"m4a1_silencer","speed_u":27,"threshold_u":76,"posture":"STAND","hit":null},{"tick":115199,"ms_before":-219,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":115205,"ms_before":-125,"weapon":"m4a1_silencer","speed_u":11,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":115212,"ms_before":-16,"weapon":"m4a1_silencer","speed_u":16,"threshold_u":76,"posture":"CROUCH","hit":null}]},{"round":18,"tick":118033,"place":"Canal","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":443,"traded":false,"nearest_mate_dist_u":430,"crossfire_enemies":1,"flags":[],"shots":[{"tick":117995,"ms_before":-594,"weapon":"ak47","speed_u":40,"threshold_u":73,"posture":"STAND","hit":null},{"tick":118002,"ms_before":-484,"weapon":"ak47","speed_u":7,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":118008,"ms_before":-391,"weapon":"ak47","speed_u":12,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":34,"vs_killer":true}},{"tick":118015,"ms_before":-281,"weapon":"ak47","speed_u":17,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":118021,"ms_before":-187,"weapon":"ak47","speed_u":22,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":118027,"ms_before":-94,"weapon":"ak47","speed_u":16,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":19,"tick":130489,"place":"Bridge","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":true,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":665,"traded":true,"nearest_mate_dist_u":264,"crossfire_enemies":1,"flags":[],"shots":[{"tick":130470,"ms_before":-297,"weapon":"mac10","speed_u":98,"threshold_u":null,"posture":"CROUCH","hit":null},{"tick":130475,"ms_before":-219,"weapon":"mac10","speed_u":82,"threshold_u":null,"posture":"CROUCH","hit":null},{"tick":130479,"ms_before":-156,"weapon":"mac10","speed_u":53,"threshold_u":null,"posture":"CROUCH","hit":null},{"tick":130484,"ms_before":-78,"weapon":"mac10","speed_u":27,"threshold_u":null,"posture":"CROUCH","hit":null}]},{"round":20,"tick":136135,"place":"Connector","killer_name":"BORSCHETSKIY","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":391,"traded":false,"nearest_mate_dist_u":298,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":136127,"ms_before":-125,"weapon":"ak47","speed_u":172,"threshold_u":73,"posture":"STAND","hit":null},{"tick":136134,"ms_before":-16,"weapon":"ak47","speed_u":93,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":21,"tick":139943,"place":"Canal","killer_name":"Twistyyz","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":797,"traded":false,"nearest_mate_dist_u":528,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":22,"tick":148942,"place":"Walkway","killer_name":"_BigHoss_","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":409,"traded":false,"nearest_mate_dist_u":1223,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":148909,"ms_before":-516,"weapon":"ak47","speed_u":215,"threshold_u":73,"posture":"STAND","hit":null},{"tick":148915,"ms_before":-422,"weapon":"ak47","speed_u":2,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":34,"vs_killer":true}},{"tick":148922,"ms_before":-312,"weapon":"ak47","speed_u":12,"threshold_u":73,"posture":"STAND","hit":null},{"tick":148928,"ms_before":-219,"weapon":"ak47","speed_u":17,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":148935,"ms_before":-109,"weapon":"ak47","speed_u":16,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}},{"tick":148941,"ms_before":-16,"weapon":"ak47","speed_u":15,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":27,"vs_killer":true}}]},{"round":24,"tick":161218,"place":"BombsiteA","killer_name":"Twistyyz","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":752,"traded":true,"nearest_mate_dist_u":170,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":25,"tick":169216,"place":"BombsiteB","killer_name":"nax","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":534,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":169213,"ms_before":-47,"weapon":"ak47","speed_u":27,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":26,"tick":173408,"place":"Canal","killer_name":"Twistyyz","killer_weapon":"awp","headshot":false,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1260,"traded":false,"nearest_mate_dist_u":1315,"crossfire_enemies":1,"flags":[],"shots":[{"tick":173402,"ms_before":-94,"weapon":"awp","speed_u":34,"threshold_u":34,"posture":"CROUCH","hit":null}]},{"round":27,"tick":185713,"place":"Walkway","killer_name":"Twistyyz","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":898,"traded":false,"nearest_mate_dist_u":837,"crossfire_enemies":1,"flags":[],"shots":[{"tick":185677,"ms_before":-562,"weapon":"ak47","speed_u":83,"threshold_u":73,"posture":"STAND","hit":null},{"tick":185683,"ms_before":-469,"weapon":"ak47","speed_u":65,"threshold_u":73,"posture":"STAND","hit":null},{"tick":185690,"ms_before":-359,"weapon":"ak47","speed_u":20,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":185696,"ms_before":-266,"weapon":"ak47","speed_u":5,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":185702,"ms_before":-172,"weapon":"ak47","speed_u":12,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"chest","dmg_health":26,"vs_killer":true}},{"tick":185709,"ms_before":-62,"weapon":"ak47","speed_u":7,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":29,"tick":195453,"place":"Middle","killer_name":"iawia","killer_weapon":"ak47","headshot":true,"holding":"High Explosive Grenade","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1292,"traded":false,"nearest_mate_dist_u":814,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[]}]},{"steamid":"76561198418084699","name":"Sagadash","team_num":3,"deaths_total":21,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":2,"MID_AIR_SHOT":0,"CROSSFIRED":3,"FAILED_COUNTER_STRAFE":3},"deaths":[{"round":1,"tick":6200,"place":"Walkway","killer_name":"_BigHoss_","killer_weapon":"glock","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":141,"traded":true,"nearest_mate_dist_u":483,"crossfire_enemies":1,"flags":[],"shots":[{"tick":6152,"ms_before":-750,"weapon":"usp_silencer","speed_u":138,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6167,"ms_before":-516,"weapon":"usp_silencer","speed_u":70,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":17,"vs_killer":true}}]},{"round":7,"tick":49857,"place":"MidDoors","killer_name":"iawia","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":563,"traded":true,"nearest_mate_dist_u":455,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":8,"tick":56005,"place":"Canal","killer_name":"iawia","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":337,"traded":false,"nearest_mate_dist_u":848,"crossfire_enemies":1,"flags":[],"shots":[{"tick":55992,"ms_before":-203,"weapon":"m4a1_silencer","speed_u":55,"threshold_u":76,"posture":"STAND","hit":null},{"tick":55999,"ms_before":-94,"weapon":"m4a1_silencer","speed_u":32,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"head","dmg_health":88,"vs_killer":true}},{"tick":56005,"ms_before":0,"weapon":"m4a1_silencer","speed_u":26,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":9,"tick":68274,"place":"BackofB","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":862,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":10,"tick":72023,"place":"MidDoors","killer_name":"BORSCHETSKIY","killer_weapon":"ak47","headshot":true,"holding":"MP9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":532,"traded":false,"nearest_mate_dist_u":1176,"crossfire_enemies":1,"flags":[],"shots":[{"tick":72000,"ms_before":-359,"weapon":"mp9","speed_u":141,"threshold_u":null,"posture":"STAND","hit":null},{"tick":72005,"ms_before":-281,"weapon":"mp9","speed_u":180,"threshold_u":null,"posture":"STAND","hit":null},{"tick":72009,"ms_before":-219,"weapon":"mp9","speed_u":46,"threshold_u":null,"posture":"STAND","hit":null},{"tick":72014,"ms_before":-141,"weapon":"mp9","speed_u":49,"threshold_u":null,"posture":"STAND","hit":null},{"tick":72018,"ms_before":-78,"weapon":"mp9","speed_u":95,"threshold_u":null,"posture":"STAND","hit":null},{"tick":72023,"ms_before":0,"weapon":"mp9","speed_u":103,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":11,"tick":82730,"place":"Canal","killer_name":"iawia","killer_weapon":"ak47","headshot":true,"holding":"MP5-SD","after_round_end":false,"non_combat_cause":null,"engage_dist_u":306,"traded":true,"nearest_mate_dist_u":2016,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":12,"tick":88271,"place":"Walkway","killer_name":"iawia","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":840,"traded":true,"nearest_mate_dist_u":234,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":88238,"ms_before":-516,"weapon":"m4a1_silencer","speed_u":61,"threshold_u":76,"posture":"STAND","hit":null},{"tick":88245,"ms_before":-406,"weapon":"m4a1_silencer","speed_u":35,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":88251,"ms_before":-312,"weapon":"m4a1_silencer","speed_u":34,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":88258,"ms_before":-203,"weapon":"m4a1_silencer","speed_u":37,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":88264,"ms_before":-109,"weapon":"m4a1_silencer","speed_u":18,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":88270,"ms_before":-16,"weapon":"m4a1_silencer","speed_u":22,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"right_leg","dmg_health":25,"vs_killer":true}}]},{"round":13,"tick":92222,"place":"Canal","killer_name":"nax","killer_weapon":"usp_silencer","headshot":true,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":339,"traded":true,"nearest_mate_dist_u":203,"crossfire_enemies":1,"flags":[],"shots":[{"tick":92211,"ms_before":-172,"weapon":"glock","speed_u":80,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":12,"vs_killer":true}},{"tick":92221,"ms_before":-16,"weapon":"glock","speed_u":124,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":14,"tick":97953,"place":"Middle","killer_name":"nax","killer_weapon":"p250","headshot":true,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":755,"traded":true,"nearest_mate_dist_u":405,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":15,"tick":102640,"place":"BombsiteB","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":664,"traded":false,"nearest_mate_dist_u":860,"crossfire_enemies":1,"flags":[],"shots":[{"tick":102618,"ms_before":-344,"weapon":"ak47","speed_u":1,"threshold_u":73,"posture":"STAND","hit":null},{"tick":102624,"ms_before":-250,"weapon":"ak47","speed_u":52,"threshold_u":73,"posture":"STAND","hit":null},{"tick":102631,"ms_before":-141,"weapon":"ak47","speed_u":55,"threshold_u":73,"posture":"STAND","hit":null},{"tick":102637,"ms_before":-47,"weapon":"ak47","speed_u":43,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":16,"tick":109352,"place":"Canal","killer_name":"nax","killer_weapon":"m4a1_silencer","headshot":false,"holding":"Tec-9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":584,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":109297,"ms_before":-859,"weapon":"tec9","speed_u":113,"threshold_u":null,"posture":"STAND","hit":null},{"tick":109307,"ms_before":-703,"weapon":"tec9","speed_u":143,"threshold_u":null,"posture":"STAND","hit":null},{"tick":109315,"ms_before":-578,"weapon":"tec9","speed_u":32,"threshold_u":null,"posture":"STAND","hit":null},{"tick":109325,"ms_before":-422,"weapon":"tec9","speed_u":68,"threshold_u":null,"posture":"STAND","hit":null},{"tick":109338,"ms_before":-219,"weapon":"tec9","speed_u":101,"threshold_u":null,"posture":"STAND","hit":null},{"tick":109351,"ms_before":-16,"weapon":"tec9","speed_u":18,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":28,"vs_killer":true}}]},{"round":17,"tick":115055,"place":"OutsideLong","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":907,"traded":false,"nearest_mate_dist_u":227,"crossfire_enemies":2,"flags":["CROSSFIRED","FAILED_COUNTER_STRAFE"],"shots":[{"tick":115047,"ms_before":-125,"weapon":"deagle","speed_u":112,"threshold_u":78,"posture":"STAND","hit":null}]},{"round":18,"tick":119560,"place":"Canal","killer_name":"Twistyyz","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":733,"traded":true,"nearest_mate_dist_u":1019,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":19,"tick":129901,"place":"Bridge","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":true,"holding":"Tec-9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":263,"traded":false,"nearest_mate_dist_u":1196,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":21,"tick":143561,"place":"Middle","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":623,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":143546,"ms_before":-234,"weapon":"ak47","speed_u":145,"threshold_u":73,"posture":"STAND","hit":null},{"tick":143552,"ms_before":-141,"weapon":"ak47","speed_u":10,"threshold_u":73,"posture":"STAND","hit":null},{"tick":143559,"ms_before":-31,"weapon":"ak47","speed_u":6,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":22,"tick":146163,"place":"Middle","killer_name":"nax","killer_weapon":"m4a1_silencer","headshot":true,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":412,"traded":false,"nearest_mate_dist_u":1001,"crossfire_enemies":1,"flags":[],"shots":[{"tick":146163,"ms_before":0,"weapon":"mac10","speed_u":81,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":25,"tick":165718,"place":"Bridge","killer_name":"iawia","killer_weapon":"awp","headshot":false,"holding":"Molotov","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1126,"traded":false,"nearest_mate_dist_u":798,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[]},{"round":26,"tick":172265,"place":"Bridge","killer_name":"iawia","killer_weapon":"awp","headshot":false,"holding":"High Explosive Grenade","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1089,"traded":false,"nearest_mate_dist_u":654,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[]},{"round":27,"tick":185607,"place":"BombsiteA","killer_name":"Twistyyz","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":892,"traded":false,"nearest_mate_dist_u":493,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":185603,"ms_before":-62,"weapon":"ak47","speed_u":108,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":28,"tick":190888,"place":"Main","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":375,"traded":false,"nearest_mate_dist_u":1729,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":190853,"ms_before":-547,"weapon":"m4a1_silencer","speed_u":32,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":190859,"ms_before":-453,"weapon":"m4a1_silencer","speed_u":30,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":190866,"ms_before":-344,"weapon":"m4a1_silencer","speed_u":34,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":190872,"ms_before":-250,"weapon":"m4a1_silencer","speed_u":36,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":190878,"ms_before":-156,"weapon":"m4a1_silencer","speed_u":8,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":190885,"ms_before":-47,"weapon":"m4a1_silencer","speed_u":13,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"right_arm","dmg_health":25,"vs_killer":true}}]},{"round":29,"tick":200959,"place":"PalaceInterior","killer_name":"nax","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":507,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[{"tick":200957,"ms_before":-31,"weapon":"m4a1_silencer","speed_u":32,"threshold_u":76,"posture":"STAND","hit":null}]}]},{"steamid":"76561198313404562","name":"vypa","team_num":3,"deaths_total":23,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":1,"MID_AIR_SHOT":0,"CROSSFIRED":1,"FAILED_COUNTER_STRAFE":7},"deaths":[{"round":1,"tick":6467,"place":"Tunnel","killer_name":"nax","killer_weapon":"usp_silencer","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":549,"traded":true,"nearest_mate_dist_u":45,"crossfire_enemies":1,"flags":[],"shots":[{"tick":6462,"ms_before":-78,"weapon":"usp_silencer","speed_u":111,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":3,"tick":17064,"place":"Canal","killer_name":"_BigHoss_","killer_weapon":"tec9","headshot":false,"holding":"MP9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":552,"traded":false,"nearest_mate_dist_u":1195,"crossfire_enemies":1,"flags":[],"shots":[{"tick":17040,"ms_before":-375,"weapon":"mp9","speed_u":81,"threshold_u":null,"posture":"STAND","hit":null},{"tick":17044,"ms_before":-312,"weapon":"mp9","speed_u":106,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":16,"vs_killer":true}},{"tick":17049,"ms_before":-234,"weapon":"mp9","speed_u":113,"threshold_u":null,"posture":"STAND","hit":null},{"tick":17053,"ms_before":-172,"weapon":"mp9","speed_u":28,"threshold_u":null,"posture":"STAND","hit":null},{"tick":17058,"ms_before":-94,"weapon":"mp9","speed_u":52,"threshold_u":null,"posture":"STAND","hit":null},{"tick":17062,"ms_before":-31,"weapon":"mp9","speed_u":100,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":5,"tick":35376,"place":"BombsiteB","killer_name":"iawia","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":488,"traded":true,"nearest_mate_dist_u":958,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":35356,"ms_before":-312,"weapon":"m4a1_silencer","speed_u":101,"threshold_u":76,"posture":"STAND","hit":null},{"tick":35363,"ms_before":-203,"weapon":"m4a1_silencer","speed_u":24,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":25,"vs_killer":true}},{"tick":35369,"ms_before":-109,"weapon":"m4a1_silencer","speed_u":85,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":25,"vs_killer":true}}]},{"round":6,"tick":44176,"place":"Middle","killer_name":"_BigHoss_","killer_weapon":"tec9","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":615,"traded":false,"nearest_mate_dist_u":1272,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":44135,"ms_before":-641,"weapon":"m4a1_silencer","speed_u":95,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"head","dmg_health":85,"vs_killer":true}},{"tick":44142,"ms_before":-531,"weapon":"m4a1_silencer","speed_u":19,"threshold_u":76,"posture":"STAND","hit":null},{"tick":44151,"ms_before":-391,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null},{"tick":44158,"ms_before":-281,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null},{"tick":44166,"ms_before":-156,"weapon":"m4a1_silencer","speed_u":28,"threshold_u":76,"posture":"STAND","hit":null},{"tick":44173,"ms_before":-47,"weapon":"m4a1_silencer","speed_u":93,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":7,"tick":48609,"place":"Canal","killer_name":"iawia","killer_weapon":"ak47","headshot":false,"holding":"M4A4","after_round_end":false,"non_combat_cause":null,"engage_dist_u":779,"traded":false,"nearest_mate_dist_u":1247,"crossfire_enemies":1,"flags":[],"shots":[{"tick":48574,"ms_before":-547,"weapon":"m4a1","speed_u":61,"threshold_u":76,"posture":"STAND","hit":null},{"tick":48580,"ms_before":-453,"weapon":"m4a1","speed_u":22,"threshold_u":76,"posture":"STAND","hit":null},{"tick":48586,"ms_before":-359,"weapon":"m4a1","speed_u":3,"threshold_u":76,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":22,"vs_killer":true}},{"tick":48592,"ms_before":-266,"weapon":"m4a1","speed_u":6,"threshold_u":76,"posture":"STAND","hit":null},{"tick":48597,"ms_before":-187,"weapon":"m4a1","speed_u":6,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":27,"vs_killer":true}},{"tick":48603,"ms_before":-94,"weapon":"m4a1","speed_u":3,"threshold_u":76,"posture":"CROUCH","hit":null}]},{"round":8,"tick":53829,"place":"BombsiteB","killer_name":"BORSCHETSKIY","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1094,"traded":false,"nearest_mate_dist_u":627,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":53807,"ms_before":-344,"weapon":"m4a1_silencer","speed_u":127,"threshold_u":76,"posture":"STAND","hit":null},{"tick":53814,"ms_before":-234,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null},{"tick":53820,"ms_before":-141,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"STAND","hit":null},{"tick":53827,"ms_before":-31,"weapon":"m4a1_silencer","speed_u":50,"threshold_u":76,"posture":"STAND","hit":null}]},{"round":9,"tick":65927,"place":"BombsiteB","killer_name":"nax","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":122,"traded":false,"nearest_mate_dist_u":798,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":10,"tick":72347,"place":"BombsiteA","killer_name":"Twistyyz","killer_weapon":"ak47","headshot":false,"holding":"FAMAS","after_round_end":false,"non_combat_cause":null,"engage_dist_u":623,"traded":false,"nearest_mate_dist_u":2885,"crossfire_enemies":1,"flags":[],"shots":[{"tick":72316,"ms_before":-484,"weapon":"famas","speed_u":20,"threshold_u":75,"posture":"CROUCH","hit":null},{"tick":72322,"ms_before":-391,"weapon":"famas","speed_u":25,"threshold_u":75,"posture":"CROUCH","hit":{"hitgroup":"right_leg","dmg_health":21,"vs_killer":true}},{"tick":72328,"ms_before":-297,"weapon":"famas","speed_u":30,"threshold_u":75,"posture":"CROUCH","hit":null},{"tick":72333,"ms_before":-219,"weapon":"famas","speed_u":16,"threshold_u":75,"posture":"CROUCH","hit":null},{"tick":72339,"ms_before":-125,"weapon":"famas","speed_u":21,"threshold_u":75,"posture":"CROUCH","hit":null},{"tick":72345,"ms_before":-31,"weapon":"famas","speed_u":16,"threshold_u":75,"posture":"CROUCH","hit":null}]},{"round":12,"tick":86029,"place":"Middle","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"Incendiary Grenade","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1184,"traded":false,"nearest_mate_dist_u":556,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[{"tick":85992,"ms_before":-578,"weapon":"ak47","speed_u":15,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":85998,"ms_before":-484,"weapon":"ak47","speed_u":20,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":86005,"ms_before":-375,"weapon":"ak47","speed_u":26,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":86011,"ms_before":-281,"weapon":"ak47","speed_u":31,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":33,"vs_killer":true}},{"tick":86018,"ms_before":-172,"weapon":"ak47","speed_u":36,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":86024,"ms_before":-78,"weapon":"ak47","speed_u":21,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":15,"tick":103123,"place":"BombsiteB","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":962,"traded":false,"nearest_mate_dist_u":210,"crossfire_enemies":1,"flags":[],"shots":[{"tick":103085,"ms_before":-594,"weapon":"ak47","speed_u":76,"threshold_u":73,"posture":"STAND","hit":null},{"tick":103091,"ms_before":-500,"weapon":"ak47","speed_u":20,"threshold_u":73,"posture":"STAND","hit":null},{"tick":103098,"ms_before":-391,"weapon":"ak47","speed_u":1,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":103104,"ms_before":-297,"weapon":"ak47","speed_u":6,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":103111,"ms_before":-187,"weapon":"ak47","speed_u":11,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":103117,"ms_before":-94,"weapon":"ak47","speed_u":5,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":16,"tick":108956,"place":"Canal","killer_name":"Twistyyz","killer_weapon":"ak47","headshot":false,"holding":"Galil AR","after_round_end":false,"non_combat_cause":null,"engage_dist_u":508,"traded":true,"nearest_mate_dist_u":604,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":108934,"ms_before":-344,"weapon":"galilar","speed_u":112,"threshold_u":73,"posture":"STAND","hit":null},{"tick":108940,"ms_before":-250,"weapon":"galilar","speed_u":109,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"stomach","dmg_health":28,"vs_killer":true}},{"tick":108946,"ms_before":-156,"weapon":"galilar","speed_u":25,"threshold_u":73,"posture":"STAND","hit":null},{"tick":108951,"ms_before":-78,"weapon":"galilar","speed_u":30,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":17,"tick":113589,"place":"OutsideLong","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"Desert Eagle","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1164,"traded":false,"nearest_mate_dist_u":549,"crossfire_enemies":1,"flags":[],"shots":[{"tick":113572,"ms_before":-266,"weapon":"deagle","speed_u":0,"threshold_u":78,"posture":"STAND","hit":null}]},{"round":18,"tick":117972,"place":"Canal","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1332,"traded":false,"nearest_mate_dist_u":892,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":19,"tick":129540,"place":"BombsiteB","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"Tec-9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":717,"traded":false,"nearest_mate_dist_u":75,"crossfire_enemies":2,"flags":["CROSSFIRED"],"shots":[{"tick":129514,"ms_before":-406,"weapon":"tec9","speed_u":68,"threshold_u":null,"posture":"STAND","hit":null},{"tick":129528,"ms_before":-187,"weapon":"tec9","speed_u":103,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":20,"tick":137014,"place":"Connector","killer_name":"Twistyyz","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1437,"traded":false,"nearest_mate_dist_u":231,"crossfire_enemies":1,"flags":[],"shots":[{"tick":136980,"ms_before":-531,"weapon":"ak47","speed_u":5,"threshold_u":73,"posture":"STAND","hit":null},{"tick":136987,"ms_before":-422,"weapon":"ak47","speed_u":3,"threshold_u":73,"posture":"STAND","hit":null},{"tick":136993,"ms_before":-328,"weapon":"ak47","speed_u":8,"threshold_u":73,"posture":"STAND","hit":null},{"tick":137000,"ms_before":-219,"weapon":"ak47","speed_u":14,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":137006,"ms_before":-125,"weapon":"ak47","speed_u":19,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":137012,"ms_before":-31,"weapon":"ak47","speed_u":17,"threshold_u":73,"posture":"CROUCH","hit":{"hitgroup":"stomach","dmg_health":32,"vs_killer":true}}]},{"round":21,"tick":142052,"place":"OutsideLong","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1516,"traded":false,"nearest_mate_dist_u":237,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":142029,"ms_before":-359,"weapon":"ak47","speed_u":133,"threshold_u":73,"posture":"STAND","hit":null},{"tick":142035,"ms_before":-266,"weapon":"ak47","speed_u":49,"threshold_u":73,"posture":"STAND","hit":null},{"tick":142042,"ms_before":-156,"weapon":"ak47","speed_u":10,"threshold_u":73,"posture":"STAND","hit":null},{"tick":142048,"ms_before":-62,"weapon":"ak47","speed_u":14,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":22,"tick":148827,"place":"BombsiteA","killer_name":"_BigHoss_","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":642,"traded":false,"nearest_mate_dist_u":432,"crossfire_enemies":1,"flags":[],"shots":[{"tick":148792,"ms_before":-547,"weapon":"ak47","speed_u":17,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":148799,"ms_before":-437,"weapon":"ak47","speed_u":17,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":148805,"ms_before":-344,"weapon":"ak47","speed_u":21,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":148812,"ms_before":-234,"weapon":"ak47","speed_u":24,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":148818,"ms_before":-141,"weapon":"ak47","speed_u":27,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":148824,"ms_before":-47,"weapon":"ak47","speed_u":30,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":23,"tick":155953,"place":"CTSideUpper","killer_name":"nax","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":650,"traded":false,"nearest_mate_dist_u":1908,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":155932,"ms_before":-328,"weapon":"ak47","speed_u":160,"threshold_u":73,"posture":"STAND","hit":null},{"tick":155939,"ms_before":-219,"weapon":"ak47","speed_u":22,"threshold_u":73,"posture":"STAND","hit":null},{"tick":155945,"ms_before":-125,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":155951,"ms_before":-31,"weapon":"ak47","speed_u":9,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":25,"tick":167295,"place":"Canal","killer_name":"BORSCHETSKIY","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1337,"traded":true,"nearest_mate_dist_u":209,"crossfire_enemies":1,"flags":[],"shots":[{"tick":167288,"ms_before":-109,"weapon":"awp","speed_u":9,"threshold_u":34,"posture":"STAND","hit":null}]},{"round":26,"tick":175547,"place":"OutsideLong","killer_name":"_BigHoss_","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":659,"traded":true,"nearest_mate_dist_u":117,"crossfire_enemies":1,"flags":[],"shots":[{"tick":175533,"ms_before":-219,"weapon":"ak47","speed_u":51,"threshold_u":73,"posture":"STAND","hit":null},{"tick":175539,"ms_before":-125,"weapon":"ak47","speed_u":54,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":26,"vs_killer":false}},{"tick":175546,"ms_before":-16,"weapon":"ak47","speed_u":29,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":12,"vs_killer":false}}]},{"round":27,"tick":187010,"place":"BombsiteA","killer_name":"_BigHoss_","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":443,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":28,"tick":192991,"place":"BombsiteA","killer_name":"BORSCHETSKIY","killer_weapon":"ak47","headshot":true,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":692,"traded":false,"nearest_mate_dist_u":292,"crossfire_enemies":1,"flags":["FAILED_COUNTER_STRAFE"],"shots":[{"tick":192972,"ms_before":-297,"weapon":"m4a1_silencer","speed_u":225,"threshold_u":76,"posture":"STAND","hit":null},{"tick":192978,"ms_before":-203,"weapon":"m4a1_silencer","speed_u":62,"threshold_u":76,"posture":"STAND","hit":null},{"tick":192985,"ms_before":-94,"weapon":"m4a1_silencer","speed_u":42,"threshold_u":76,"posture":"STAND","hit":null},{"tick":192991,"ms_before":0,"weapon":"m4a1_silencer","speed_u":27,"threshold_u":76,"posture":"CROUCH","hit":null}]},{"round":29,"tick":200675,"place":"Bricks","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":false,"holding":"M4A1-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":636,"traded":false,"nearest_mate_dist_u":994,"crossfire_enemies":1,"flags":[],"shots":[{"tick":200663,"ms_before":-187,"weapon":"m4a1_silencer","speed_u":0,"threshold_u":76,"posture":"CROUCH","hit":null},{"tick":200669,"ms_before":-94,"weapon":"m4a1_silencer","speed_u":7,"threshold_u":76,"posture":"CROUCH","hit":{"hitgroup":"right_arm","dmg_health":24,"vs_killer":true}}]}]},{"steamid":"76561197971588022","name":"ZV-Pipes","team_num":3,"deaths_total":18,"flag_counts":{"CAUGHT_UTIL_OR_KNIFE":1,"MID_AIR_SHOT":0,"CROSSFIRED":0,"FAILED_COUNTER_STRAFE":0},"deaths":[{"round":1,"tick":6446,"place":"TunnelStairs","killer_name":"Twistyyz","killer_weapon":"glock","headshot":true,"holding":"USP-S","after_round_end":false,"non_combat_cause":null,"engage_dist_u":369,"traded":false,"nearest_mate_dist_u":404,"crossfire_enemies":1,"flags":[],"shots":[{"tick":6408,"ms_before":-594,"weapon":"usp_silencer","speed_u":53,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6421,"ms_before":-391,"weapon":"usp_silencer","speed_u":186,"threshold_u":null,"posture":"STAND","hit":null},{"tick":6434,"ms_before":-187,"weapon":"usp_silencer","speed_u":62,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":2,"tick":10905,"place":"CTSideUpper","killer_name":"_BigHoss_","killer_weapon":"mac10","headshot":false,"holding":"P250","after_round_end":false,"non_combat_cause":null,"engage_dist_u":701,"traded":true,"nearest_mate_dist_u":234,"crossfire_enemies":1,"flags":[],"shots":[{"tick":10875,"ms_before":-469,"weapon":"p250","speed_u":78,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":21,"vs_killer":true}},{"tick":10890,"ms_before":-234,"weapon":"p250","speed_u":55,"threshold_u":null,"posture":"STAND","hit":null},{"tick":10904,"ms_before":-16,"weapon":"p250","speed_u":86,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":7,"tick":47393,"place":"Middle","killer_name":"nax","killer_weapon":"awp","headshot":false,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1251,"traded":false,"nearest_mate_dist_u":462,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":9,"tick":66296,"place":"Bricks","killer_name":"nax","killer_weapon":"awp","headshot":false,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":898,"traded":false,"nearest_mate_dist_u":801,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":13,"tick":93780,"place":"Connector","killer_name":"Twistyyz","killer_weapon":"elite","headshot":false,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":207,"traded":true,"nearest_mate_dist_u":231,"crossfire_enemies":1,"flags":[],"shots":[{"tick":93759,"ms_before":-328,"weapon":"glock","speed_u":120,"threshold_u":null,"posture":"STAND","hit":null},{"tick":93775,"ms_before":-78,"weapon":"glock","speed_u":58,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":15,"tick":104046,"place":"BombsiteB","killer_name":"nax","killer_weapon":"m4a1_silencer","headshot":true,"holding":"MAC-10","after_round_end":false,"non_combat_cause":null,"engage_dist_u":247,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":16,"tick":108006,"place":"Canal","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":false,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1756,"traded":true,"nearest_mate_dist_u":599,"crossfire_enemies":1,"flags":[],"shots":[{"tick":107990,"ms_before":-250,"weapon":"awp","speed_u":4,"threshold_u":34,"posture":"CROUCH","hit":null}]},{"round":17,"tick":113103,"place":"OutsideLong","killer_name":"_BigHoss_","killer_weapon":"ak47","headshot":true,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":765,"traded":false,"nearest_mate_dist_u":277,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":18,"tick":124040,"place":"BombsiteA","killer_name":"nax","killer_weapon":"ak47","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":613,"traded":false,"nearest_mate_dist_u":null,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":19,"tick":129495,"place":"BombsiteB","killer_name":"BORSCHETSKIY","killer_weapon":"m4a1_silencer","headshot":false,"holding":"Glock-18","after_round_end":false,"non_combat_cause":null,"engage_dist_u":831,"traded":false,"nearest_mate_dist_u":240,"crossfire_enemies":1,"flags":[],"shots":[{"tick":129387,"ms_before":-1687,"weapon":"glock","speed_u":133,"threshold_u":null,"posture":"STAND","hit":{"hitgroup":"chest","dmg_health":11,"vs_killer":false}},{"tick":129398,"ms_before":-1516,"weapon":"glock","speed_u":81,"threshold_u":null,"posture":"STAND","hit":null},{"tick":129407,"ms_before":-1375,"weapon":"glock","speed_u":92,"threshold_u":null,"posture":"STAND","hit":null},{"tick":129417,"ms_before":-1219,"weapon":"glock","speed_u":107,"threshold_u":null,"posture":"STAND","hit":null},{"tick":129426,"ms_before":-1078,"weapon":"glock","speed_u":120,"threshold_u":null,"posture":"STAND","hit":null},{"tick":129436,"ms_before":-922,"weapon":"glock","speed_u":135,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":20,"tick":136756,"place":"Connector","killer_name":"Twistyyz","killer_weapon":"m4a1_silencer","headshot":false,"holding":"Bayonet","after_round_end":false,"non_combat_cause":null,"engage_dist_u":1555,"traded":false,"nearest_mate_dist_u":200,"crossfire_enemies":1,"flags":[],"shots":[{"tick":136728,"ms_before":-437,"weapon":"awp","speed_u":9,"threshold_u":34,"posture":"STAND","hit":null}]},{"round":21,"tick":140454,"place":"Canal","killer_name":"iawia","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":487,"traded":false,"nearest_mate_dist_u":2290,"crossfire_enemies":1,"flags":[],"shots":[{"tick":140401,"ms_before":-828,"weapon":"awp","speed_u":9,"threshold_u":34,"posture":"STAND","hit":null}]},{"round":22,"tick":148717,"place":"BombsiteA","killer_name":"nax","killer_weapon":"ak47","headshot":true,"holding":"Tec-9","after_round_end":false,"non_combat_cause":null,"engage_dist_u":856,"traded":true,"nearest_mate_dist_u":323,"crossfire_enemies":1,"flags":[],"shots":[{"tick":148713,"ms_before":-62,"weapon":"tec9","speed_u":0,"threshold_u":null,"posture":"STAND","hit":null}]},{"round":24,"tick":161415,"place":"BombsiteA","killer_name":"nax","killer_weapon":"m4a1_silencer","headshot":false,"holding":"High Explosive Grenade","after_round_end":false,"non_combat_cause":null,"engage_dist_u":542,"traded":true,"nearest_mate_dist_u":215,"crossfire_enemies":1,"flags":["CAUGHT_UTIL_OR_KNIFE"],"shots":[{"tick":161340,"ms_before":-1172,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":161346,"ms_before":-1078,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":161353,"ms_before":-969,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":161359,"ms_before":-875,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":161366,"ms_before":-766,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null},{"tick":161372,"ms_before":-672,"weapon":"ak47","speed_u":0,"threshold_u":73,"posture":"STAND","hit":null}]},{"round":25,"tick":167532,"place":"Connector","killer_name":"_BigHoss_","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":223,"traded":false,"nearest_mate_dist_u":821,"crossfire_enemies":1,"flags":[],"shots":[{"tick":167529,"ms_before":-47,"weapon":"ak47","speed_u":49,"threshold_u":73,"posture":"STAND","hit":{"hitgroup":"right_arm","dmg_health":27,"vs_killer":true}}]},{"round":26,"tick":175703,"place":"BombsiteB","killer_name":"iawia","killer_weapon":"awp","headshot":false,"holding":"AK-47","after_round_end":false,"non_combat_cause":null,"engage_dist_u":925,"traded":true,"nearest_mate_dist_u":264,"crossfire_enemies":1,"flags":[],"shots":[{"tick":175583,"ms_before":-1875,"weapon":"ak47","speed_u":48,"threshold_u":73,"posture":"STAND","hit":null},{"tick":175589,"ms_before":-1781,"weapon":"ak47","speed_u":31,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":175596,"ms_before":-1672,"weapon":"ak47","speed_u":34,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":175602,"ms_before":-1578,"weapon":"ak47","speed_u":37,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":175609,"ms_before":-1469,"weapon":"ak47","speed_u":40,"threshold_u":73,"posture":"CROUCH","hit":null},{"tick":175615,"ms_before":-1375,"weapon":"ak47","speed_u":43,"threshold_u":73,"posture":"CROUCH","hit":null}]},{"round":27,"tick":185716,"place":"Middle","killer_name":"BORSCHETSKIY","killer_weapon":"m4a1_silencer","headshot":true,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":882,"traded":false,"nearest_mate_dist_u":1751,"crossfire_enemies":1,"flags":[],"shots":[]},{"round":29,"tick":200116,"place":"BombsiteB","killer_name":"iawia","killer_weapon":"ak47","headshot":true,"holding":"AWP","after_round_end":false,"non_combat_cause":null,"engage_dist_u":461,"traded":false,"nearest_mate_dist_u":195,"crossfire_enemies":1,"flags":[],"shots":[{"tick":200112,"ms_before":-62,"weapon":"awp","speed_u":0,"threshold_u":34,"posture":"STAND","hit":null}]}]}]};
+    const BENCHMARK_META = {"decompress_ms":1175,"parsed_ms":2674,"raw_bytes":128172,"gzip_bytes":12684};
+
+    // Option #1: Separate objective mechanical/timing mistakes from fight context (CROSSFIRED)
+    const MISTAKE_FLAGS = ["FAILED_COUNTER_STRAFE", "CAUGHT_UTIL_OR_KNIFE", "MID_AIR_SHOT"];
+
+    const FLAG_LABELS = {
+      FAILED_COUNTER_STRAFE: { name: "Shot While Moving", badgeCls: "b-move", dot: "#fb923c", isMistake: true },
+      CAUGHT_UTIL_OR_KNIFE: { name: "Caught With Util / Knife", badgeCls: "b-util", dot: "#fb7185", isMistake: true },
+      MID_AIR_SHOT: { name: "Shot Mid-Air", badgeCls: "b-air", dot: "#22d3ee", isMistake: true },
+      CROSSFIRED: { name: "Crossfired", badgeCls: "b-xfire", dot: "#c084fc", isMistake: false },
+    };
+
+    const WEAPON_NAMES = {
+      ak47: "AK-47",
+      m4a1: "M4A4",
+      m4a1_silencer: "M4A1-S",
+      galilar: "Galil AR",
+      famas: "FAMAS",
+      aug: "AUG",
+      sg556: "SG 553",
+      awp: "AWP",
+      ssg08: "Scout",
+      deagle: "Deagle",
+      usp_silencer: "USP-S",
+      hkp2000: "P2000",
+      glock: "Glock-18",
+      p250: "P250",
+      tec9: "Tec-9",
+      fiveseven: "Five-SeveN",
+      cz75a: "CZ75-Auto",
+      elite: "Dualies",
+      mac10: "MAC-10",
+      mp9: "MP9",
+      mp7: "MP7",
+      mp5sd: "MP5-SD",
+      ump45: "UMP-45",
+      p90: "P90",
+      bizon: "PP-Bizon",
+      xm1014: "XM1014",
+      mag7: "MAG-7",
+      nova: "Nova",
+      sawedoff: "Sawed-Off",
+      inferno: "Molotov",
+      hegrenade: "HE Grenade",
+      planted_c4: "Bomb Explosion",
+    };
+
+    const HITGROUP_NAMES = {
+      head: "Head",
+      chest: "Chest",
+      stomach: "Stomach",
+      left_arm: "Left Arm",
+      right_arm: "Right Arm",
+      left_leg: "Left Leg",
+      right_leg: "Right Leg",
+      neck: "Neck",
+      generic: "Body",
+    };
+
+    let selectedSteamId = null;
+    let viewMode = "mistakes"; // "mistakes" | "all"
+    let mistakeFilter = null;  // null or specific mistake flag key
+    let expandedKeys = new Set();
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtMapName(raw) {
+      const clean = String(raw || "Unknown").replace(/^(de_|cs_)/i, "");
+      return clean.charAt(0).toUpperCase() + clean.slice(1);
+    }
+
+    function fmtWeapon(raw) {
+      const k = String(raw || "").toLowerCase();
+      return WEAPON_NAMES[k] || raw || "Unknown";
+    }
+
+    function fmtCallout(raw) {
+      if (!raw || raw === "Unknown") return "Unknown";
+      return String(raw).replace(/([a-z])([A-Z])/g, "$1 $2");
+    }
+
+    function fmtRange(distU) {
+      if (distU === null || distU === undefined) return "—";
+      if (distU < 350) return "Close";
+      if (distU <= 800) return "Mid";
+      return "Long";
+    }
+
+    function fmtStance(posture) {
+      if (posture === "CROUCH") return "Crouched";
+      if (posture === "AIR") return "Mid-Air";
+      return "Standing";
+    }
+
+    function fmtHitgroup(hg) {
+      return HITGROUP_NAMES[String(hg || "").toLowerCase()] || hg || "Body";
+    }
+
+    function withArticle(noun) {
+      const s = String(noun || "item").trim();
+      return (/^[aeiou]/i.test(s) ? "an " : "a ") + s;
+    }
+
+    function deathKey(d, idx) {
+      return d.round + ":" + d.tick + ":" + idx;
+    }
+
+    function getDeathMistakeFlags(d) {
+      return (d.flags || []).filter((f) => MISTAKE_FLAGS.includes(f));
+    }
+
+    function hasMechanicalMistake(d) {
+      return getDeathMistakeFlags(d).length > 0;
+    }
+
+    function getMistakeDeathCount(player) {
+      return player.deaths.filter(hasMechanicalMistake).length;
+    }
+
+    function getTotalMistakeOccurrences(player) {
+      const fc = player.flag_counts || {};
+      return MISTAKE_FLAGS.reduce((sum, k) => sum + (fc[k] || 0), 0);
+    }
+
+    function getSortedLobby() {
+      return [...RECEIPTS_DATA.players].sort((a, b) => {
+        const ma = getMistakeDeathCount(a);
+        const mb = getMistakeDeathCount(b);
+        if (mb !== ma) return mb - ma;
+        const ta = getTotalMistakeOccurrences(a);
+        const tb = getTotalMistakeOccurrences(b);
+        if (tb !== ta) return tb - ta;
+        return b.deaths_total - a.deaths_total;
+      });
+    }
+
+    function getSelectedPlayer() {
+      return RECEIPTS_DATA.players.find((p) => p.steamid === selectedSteamId) || getSortedLobby()[0];
+    }
+
+    function getVisibleDeaths(player) {
+      if (viewMode === "all") return player.deaths;
+      const mistakes = player.deaths.filter(hasMechanicalMistake);
+      if (!mistakeFilter) return mistakes;
+      return mistakes.filter((d) => d.flags.includes(mistakeFilter));
+    }
+
+    function resetDefaultExpanded(player) {
+      expandedKeys = new Set();
+      const visible = getVisibleDeaths(player);
+      if (visible.length > 0) {
+        expandedKeys.add(deathKey(visible[0], 0));
+      }
+    }
+
+    function renderMatchBar() {
+      let maxRound = 0;
+      let totalDeaths = 0;
+      for (const p of RECEIPTS_DATA.players) {
+        totalDeaths += p.deaths_total;
+        for (const d of p.deaths) {
+          if (d.round > maxRound) maxRound = d.round;
+        }
+      }
+      const kbStored = Math.round(BENCHMARK_META.gzip_bytes / 1024);
+      const parseSec = ((BENCHMARK_META.decompress_ms + BENCHMARK_META.parsed_ms) / 1000).toFixed(1);
+
+      document.getElementById("match-bar").innerHTML = [
+        '<span class="map-name">' + esc(fmtMapName(RECEIPTS_DATA.map)) + "</span>",
+        '<span class="sep">·</span>',
+        '<span class="tabular">' + maxRound + " Rounds</span>",
+        '<span class="sep">·</span>',
+        '<span class="tabular">' + totalDeaths + " Deaths</span>",
+        '<span class="sep">·</span>',
+        '<span class="tabular">~' + kbStored + " KB stored</span>",
+        '<span class="sep">·</span>',
+        '<span class="tabular" title="Decompress ' + BENCHMARK_META.decompress_ms + 'ms + Parse ' + BENCHMARK_META.parsed_ms + 'ms">' + parseSec + "s parse</span>",
+      ].join(" ");
+    }
+
+    function renderLobbyTable() {
+      const sorted = getSortedLobby();
+      const maxMistakes = Math.max(1, ...sorted.map(getMistakeDeathCount));
+
+      const numCell = (n, cls) =>
+        n > 0 ? '<span class="' + cls + ' tabular">' + n + "</span>" : '<span class="count-zero tabular">0</span>';
+
+      document.getElementById("lobby-tbody").innerHTML = sorted
+        .map((p) => {
+          const mistakes = getMistakeDeathCount(p);
+          const barPct = Math.round((mistakes / maxMistakes) * 100);
+          const teamCls = p.team_num === 3 ? "t3" : "t2";
+          const teamLbl = p.team_num === 3 ? "T3" : "T2";
+          const active = p.steamid === selectedSteamId ? " active" : "";
+          const fc = p.flag_counts || {};
+
+          return (
+            '<tr class="lobby-row' + active + '" onclick="selectPlayer(\'' + esc(p.steamid) + '\')">' +
+              '<td><span class="player-cell">' +
+                '<span class="team-badge ' + teamCls + '">' + teamLbl + "</span>" +
+                '<span class="player-name">' + esc(p.name) + "</span>" +
+              "</span></td>" +
+              '<td class="num mono tabular">' + p.deaths_total + "</td>" +
+              '<td class="num"><span class="mistakes-cell">' +
+                '<span class="mistakes-num tabular">' + mistakes + "</span>" +
+                '<span class="mistakes-bar"><span class="mistakes-fill" style="width:' + barPct + '%"></span></span>' +
+              "</span></td>" +
+              '<td class="num">' + numCell(fc.FAILED_COUNTER_STRAFE || 0, "count-move") + "</td>" +
+              '<td class="num">' + numCell(fc.CAUGHT_UTIL_OR_KNIFE || 0, "count-util") + "</td>" +
+              '<td class="num">' + numCell(fc.MID_AIR_SHOT || 0, "count-air") + "</td>" +
+              '<td class="num ctx-col">' + numCell(fc.CROSSFIRED || 0, "count-xfire") + "</td>" +
+            "</tr>"
+          );
+        })
+        .join("");
+    }
+
+    function buildTakeaway(d) {
+      if (d.non_combat_cause) {
+        if (d.non_combat_cause === "BOMB_EXPLOSION") {
+          return { text: "Killed by the C4 bomb explosion.", tone: "is-neutral" };
+        }
+        if (d.non_combat_cause === "TEAMKILL") {
+          return { text: "Killed by a teammate (" + fmtWeapon(d.killer_weapon) + ").", tone: "is-neutral" };
+        }
+        return {
+          text: "Non-combat self or world death (" + fmtWeapon(d.killer_weapon) + ").",
+          tone: "is-neutral",
+        };
+      }
+
+      const mistakeFlags = getDeathMistakeFlags(d);
+      const isCrossfired = (d.flags || []).includes("CROSSFIRED");
+      const crossfireNote = isCrossfired
+        ? "Took gunfire from " + (d.crossfire_enemies >= 2 ? d.crossfire_enemies : 2) + " enemies within 1 second."
+        : "";
+
+      if (mistakeFlags.length > 0) {
+        const sentences = [];
+        if (mistakeFlags.includes("FAILED_COUNTER_STRAFE")) {
+          const firstThree = (d.shots || []).slice(0, 3);
+          const badShots = firstThree.filter(
+            (s) => s.posture !== "AIR" && s.threshold_u !== null && s.speed_u > s.threshold_u + 15
+          );
+          const count = badShots.length || 1;
+          const wep = fmtWeapon((badShots[0] || d.shots[0] || {}).weapon || d.holding);
+          sentences.push(
+            "Fired " + count + " " + wep + " shot" + (count === 1 ? "" : "s") + " before coming to a full stop."
+          );
+        }
+        if (mistakeFlags.includes("CAUGHT_UTIL_OR_KNIFE")) {
+          sentences.push("Caught holding " + withArticle(d.holding) + " when swung.");
+        }
+        if (mistakeFlags.includes("MID_AIR_SHOT")) {
+          sentences.push("Fired while airborne.");
+        }
+        if (crossfireNote) sentences.push(crossfireNote);
+        return { text: sentences.join(" "), tone: "" };
+      }
+
+      if (isCrossfired) {
+        const suffix = !d.shots || d.shots.length === 0
+          ? " Died without firing a shot."
+          : " No movement error on your shots.";
+        return { text: crossfireNote + suffix, tone: "is-context" };
+      }
+
+      if (!d.shots || d.shots.length === 0) {
+        return { text: "Died without firing a shot.", tone: "is-neutral" };
+      }
+
+      const checkedShots = d.shots.filter((s) => s.threshold_u !== null);
+      if (checkedShots.length === 0) {
+        return { text: "No movement error flagged (run-and-gun weapon).", tone: "is-clean" };
+      }
+
+      const slightCount = checkedShots.filter(
+        (s) => s.speed_u > s.threshold_u && s.speed_u <= s.threshold_u + 15
+      ).length;
+      if (slightCount === 0) {
+        return { text: "Fully stopped on every shot — no movement error.", tone: "is-clean" };
+      }
+      return {
+        text: "No major movement error — slightly moving on " + slightCount + " shot" + (slightCount === 1 ? "" : "s") + ", within tolerance.",
+        tone: "is-clean",
+      };
+    }
+
+    function renderMovementPill(s) {
+      if (s.threshold_u === null || s.threshold_u === undefined) {
+        return '<span class="move-pill na">N/A (Run &amp; Gun)</span>';
+      }
+      if (s.posture === "AIR") {
+        return '<span class="move-pill na">Airborne</span>';
+      }
+      if (s.speed_u <= s.threshold_u) {
+        return '<span class="move-pill stopped">Stopped</span>';
+      }
+      if (s.speed_u <= s.threshold_u + 15) {
+        return '<span class="move-pill slight">Slightly Moving</span>';
+      }
+      return '<span class="move-pill moving">Moving</span>';
+    }
+
+    function hsIconSvg() {
+      return (
+        '<span class="hs-icon" title="Headshot" aria-label="Headshot">' +
+          '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">' +
+            '<circle cx="12" cy="12" r="7"/>' +
+            '<line x1="12" y1="2" x2="12" y2="6"/>' +
+            '<line x1="12" y1="18" x2="12" y2="22"/>' +
+            '<line x1="2" y1="12" x2="6" y2="12"/>' +
+            '<line x1="18" y1="12" x2="22" y2="12"/>' +
+          "</svg>" +
+        "</span>"
+      );
+    }
+
+    function renderDeathBadges(d) {
+      const out = [];
+      const mistakeFlags = getDeathMistakeFlags(d);
+
+      if (mistakeFlags.length > 0) {
+        for (const f of mistakeFlags) {
+          const meta = FLAG_LABELS[f];
+          if (meta) out.push('<span class="badge ' + meta.badgeCls + '">' + esc(meta.name) + "</span>");
+        }
+      } else {
+        let label = "Clean Stop";
+        if (d.non_combat_cause) label = "Non-Combat";
+        else if (!d.shots || d.shots.length === 0) label = "No Shot Fired";
+        out.push('<span class="badge b-neutral">' + label + "</span>");
+      }
+
+      // Context badges (never counted as mechanical mistakes)
+      if ((d.flags || []).includes("CROSSFIRED")) {
+        out.push('<span class="badge b-xfire" title="Fight context: 2+ enemies shot you within 1 second">Crossfired</span>');
+      }
+      if (d.traded) out.push('<span class="badge b-traded">Traded</span>');
+      if (d.after_round_end) out.push('<span class="badge b-post">Post-Round</span>');
+      return out.join("");
+    }
+
+    function renderExpandedBody(d) {
+      const takeaway = buildTakeaway(d);
+      const gotoTick = Math.max(0, d.tick - 192);
+      const gotoCmd = "demo_gototick " + gotoTick;
+
+      let shotsHtml = "";
+      if (d.shots && d.shots.length > 0) {
+        const rows = d.shots
+          .map((s, i) => {
+            const isMoving = s.posture !== "AIR" && s.threshold_u !== null && s.speed_u > s.threshold_u + 15;
+            const stanceCls = s.posture === "AIR" ? "stance-text air" : "stance-text";
+            let resultHtml = '<span class="res-miss">Miss</span>';
+            if (s.hit) {
+              const headCls = s.hit.hitgroup === "head" ? " head" : "";
+              const diff = s.hit.vs_killer === false ? '<span class="diff-enemy">(Different Enemy)</span>' : "";
+              resultHtml =
+                '<span class="res-hit' + headCls + '">Hit ' + esc(fmtHitgroup(s.hit.hitgroup)) + " · " + s.hit.dmg_health + " dmg</span>" +
+                diff;
+            }
+            return (
+              '<tr class="' + (isMoving ? "row-moving" : "") + '">' +
+                '<td class="mono tabular">' + (i + 1) + "</td>" +
+                "<td>" + esc(fmtWeapon(s.weapon)) + "</td>" +
+                "<td>" + renderMovementPill(s) + "</td>" +
+                '<td><span class="' + stanceCls + '">' + esc(fmtStance(s.posture)) + "</span></td>" +
+                "<td>" + resultHtml + "</td>" +
+              "</tr>"
+            );
+          })
+          .join("");
+
+        shotsHtml =
+          '<div class="shot-table-wrap">' +
+            '<table class="shot-table">' +
+              "<thead><tr>" +
+                "<th>Shot #</th>" +
+                "<th>Weapon</th>" +
+                "<th>Movement</th>" +
+                "<th>Stance</th>" +
+                "<th>Result</th>" +
+              "</tr></thead>" +
+              "<tbody>" + rows + "</tbody>" +
+            "</table>" +
+          "</div>";
+      }
+
+      let techShotsTable = "";
+      if (d.shots && d.shots.length > 0) {
+        const tRows = d.shots
+          .map((s, i) => {
+            const cutoffStr = s.threshold_u === null ? "n/a" : s.threshold_u + " + 15 = " + (s.threshold_u + 15) + " u/s";
+            return (
+              "<tr>" +
+                '<td class="tabular">#' + (i + 1) + "</td>" +
+                '<td class="tabular">' + s.tick + "</td>" +
+                '<td class="tabular">' + s.ms_before + " ms</td>" +
+                '<td class="tabular">' + s.speed_u + " u/s vs " + cutoffStr + "</td>" +
+              "</tr>"
+            );
+          })
+          .join("");
+
+        techShotsTable =
+          '<table class="tech-table">' +
+            "<thead><tr><th>Shot</th><th>Tick</th><th>Timing</th><th>Speed vs Cutoff</th></tr></thead>" +
+            "<tbody>" + tRows + "</tbody>" +
+          "</table>";
+      }
+
+      const distRaw = d.engage_dist_u === null ? "n/a" : d.engage_dist_u + " u";
+      const mateRaw = d.nearest_mate_dist_u === null ? "none" : d.nearest_mate_dist_u + " u";
+
+      return (
+        '<div class="death-body">' +
+          '<div class="takeaway ' + takeaway.tone + '">' + esc(takeaway.text) + "</div>" +
+          shotsHtml +
+          '<details class="tech-details" onclick="event.stopPropagation()">' +
+            '<summary><span>Technical Details (Tick, Speed u/s, Distance &amp; Demo Command)</span><span>▸</span></summary>' +
+            '<div class="tech-body">' +
+              '<div class="tech-kv-row">' +
+                '<div class="tech-kvs tabular">' +
+                  "<span>Tick: <strong>" + d.tick + "</strong></span>" +
+                  "<span>Engagement Distance: <strong>" + distRaw + "</strong></span>" +
+                  "<span>Nearest Same-Floor Teammate: <strong>" + mateRaw + "</strong></span>" +
+                  "<span>Traded: <strong>" + (d.traded ? "Yes" : "No") + "</strong></span>" +
+                  "<span>Holding: <strong>" + esc(d.holding) + "</strong></span>" +
+                "</div>" +
+                '<button type="button" class="copy-btn" onclick="copyGotoTick(event, this, \'' + gotoCmd + '\')">Copy ' + gotoCmd + "</button>" +
+              "</div>" +
+              techShotsTable +
+            "</div>" +
+          "</details>" +
+        "</div>"
+      );
+    }
+
+    function renderSelectedPlayer() {
+      const player = getSelectedPlayer();
+      const mistakeCount = getMistakeDeathCount(player);
+      const xfireCount = (player.flag_counts && player.flag_counts.CROSSFIRED) || 0;
+      const teamBadge = document.getElementById("sel-team-badge");
+      teamBadge.className = "team-badge " + (player.team_num === 3 ? "t3" : "t2");
+      teamBadge.textContent = player.team_num === 3 ? "T3" : "T2";
+
+      document.getElementById("sel-player-name").textContent = player.name;
+      const xfireSuffix = xfireCount > 0 ? " · " + xfireCount + " crossfired (context)" : "";
+      document.getElementById("sel-player-summary").textContent =
+        mistakeCount + " mechanical mistake" + (mistakeCount === 1 ? "" : "s") + " across " + player.deaths_total + " deaths" + xfireSuffix;
+
+      // Segmented toggle
+      document.getElementById("view-toggle").innerHTML =
+        '<button type="button" class="seg-btn' + (viewMode === "mistakes" ? " active" : "") + '" onclick="setViewMode(\'mistakes\')">Mechanical Mistakes (' + mistakeCount + ")</button>" +
+        '<button type="button" class="seg-btn' + (viewMode === "all" ? " active" : "") + '" onclick="setViewMode(\'all\')">All Deaths (' + player.deaths_total + ")</button>";
+
+      // Subfilter chips (only the 3 mechanical mistakes)
+      const subBar = document.getElementById("subfilter-bar");
+      if (viewMode === "mistakes" && mistakeCount > 0) {
+        const fc = player.flag_counts || {};
+        const chips = [
+          '<button type="button" class="chip-btn' + (mistakeFilter === null ? " active" : "") + '" onclick="setMistakeFilter(null)">All Mistakes (' + mistakeCount + ")</button>",
+        ];
+        for (const key of MISTAKE_FLAGS) {
+          const meta = FLAG_LABELS[key];
+          const n = fc[key] || 0;
+          if (n === 0) continue;
+          chips.push(
+            '<button type="button" class="chip-btn' + (mistakeFilter === key ? " active" : "") + '" onclick="setMistakeFilter(\'' + key + '\')">' +
+              '<span class="chip-dot" style="background:' + meta.dot + '"></span>' +
+              esc(meta.name) + " (" + n + ")" +
+            "</button>"
+          );
+        }
+        subBar.innerHTML = chips.join("");
+        subBar.style.display = "flex";
+      } else {
+        subBar.innerHTML = "";
+        subBar.style.display = "none";
+      }
+
+      const visible = getVisibleDeaths(player);
+      const listEl = document.getElementById("death-list");
+      if (!visible.length) {
+        listEl.innerHTML =
+          '<div class="empty-state">No mechanical mistakes flagged for <strong>' + esc(player.name) + '</strong>. Switch to <strong>All Deaths</strong> to inspect every round.</div>';
+        return;
+      }
+
+      listEl.innerHTML = visible
+        .map((d, idx) => {
+          const key = deathKey(d, idx);
+          const isOpen = expandedKeys.has(key);
+          const rLbl = "R" + String(d.round).padStart(2, "0");
+          const rangeLbl = fmtRange(d.engage_dist_u);
+
+          return (
+            '<article class="death-card' + (isOpen ? " is-open" : "") + '">' +
+              '<button type="button" class="death-summary-row" onclick="toggleCard(\'' + esc(key) + '\')">' +
+                '<span class="col-round tabular"><span class="chev">▸</span>' + rLbl + "</span>" +
+                '<span class="col-callout" title="' + esc(fmtCallout(d.place)) + '">' + esc(fmtCallout(d.place)) + "</span>" +
+                '<span class="col-killed">' +
+                  "<span>Killed by <strong>" + esc(d.killer_name) + "</strong></span>" +
+                  '<span class="wep-pill">' + esc(fmtWeapon(d.killer_weapon)) + "</span>" +
+                  (d.headshot ? hsIconSvg() : "") +
+                "</span>" +
+                '<span class="col-range"><span class="range-tag">' + rangeLbl + "</span></span>" +
+                '<span class="col-badges">' + renderDeathBadges(d) + "</span>" +
+              "</button>" +
+              (isOpen ? renderExpandedBody(d) : "") +
+            "</article>"
+          );
+        })
+        .join("");
+    }
+
+    function renderAll() {
+      renderLobbyTable();
+      renderSelectedPlayer();
+    }
+
+    function selectPlayer(steamId) {
+      selectedSteamId = steamId;
+      viewMode = "mistakes";
+      mistakeFilter = null;
+      const p = getSelectedPlayer();
+      if (getMistakeDeathCount(p) === 0) viewMode = "all";
+      resetDefaultExpanded(p);
+      renderAll();
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      mistakeFilter = null;
+      resetDefaultExpanded(getSelectedPlayer());
+      renderSelectedPlayer();
+    }
+
+    function setMistakeFilter(flagKey) {
+      mistakeFilter = mistakeFilter === flagKey ? null : flagKey;
+      resetDefaultExpanded(getSelectedPlayer());
+      renderSelectedPlayer();
+    }
+
+    function toggleCard(key) {
+      if (expandedKeys.has(key)) expandedKeys.delete(key);
+      else expandedKeys.add(key);
+      renderSelectedPlayer();
+    }
+
+    function copyGotoTick(ev, btn, cmd) {
+      ev.stopPropagation();
+      const orig = btn.textContent;
+      const done = () => {
+        btn.classList.add("copied");
+        btn.textContent = "Copied: " + cmd;
+        setTimeout(() => {
+          btn.classList.remove("copied");
+          btn.textContent = orig;
+        }, 1600);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(cmd).then(done, () => fallbackCopy(cmd, done));
+      } else {
+        fallbackCopy(cmd, done);
+      }
+    }
+
+    function fallbackCopy(text, cb) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch {}
+      document.body.removeChild(ta);
+      if (cb) cb();
+    }
+
+    // Boot: default to player with the most mechanical mistakes
+    (function init() {
+      renderMatchBar();
+      const topPlayer = getSortedLobby()[0];
+      selectedSteamId = topPlayer.steamid;
+      viewMode = getMistakeDeathCount(topPlayer) > 0 ? "mistakes" : "all";
+      resetDefaultExpanded(topPlayer);
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

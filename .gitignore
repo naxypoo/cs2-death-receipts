@@ -1,0 +1,11 @@
+# Dependencies
+node_modules/
+
+# Raw CS2 demos (large binaries)
+*.dem
+*.dem.zst
+
+# OS / Logs
+.DS_Store
+Thumbs.db
+*.log

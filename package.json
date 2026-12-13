@@ -1,0 +1,17 @@
+{
+  "name": "cs2-death-receipts",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@laihoe/demoparser2": "^0.42.3",
+    "fzstd": "^0.1.1"
+  }
+}
