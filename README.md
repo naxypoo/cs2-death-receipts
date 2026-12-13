@@ -3,13 +3,13 @@
 Lightweight Counter-Strike 2 demo parser and interactive death-receipt concept UI. Instead of black-box ratings or subjective coaching labels, every death generates a plain-English mechanical receipt of your final shot burst, velocity vs. accuracy cutoff, stance, held item, and a one-click `demo_gototick` command.
 
 - **Interactive Static Concept Demo:** [jonnyhwang.com/receipts](https://jonnyhwang.com/receipts) *(or open `mockup.html` directly via `file://`)*
-- **Sample Output:** Real 28-round FACEIT `de_anubis` match (10 players, 206 deaths)
+- **Sample Output:** Real 29-round FACEIT `de_anubis` match (10 players, 206 deaths)
 
 ---
 
 ## Why It's Lightweight Enough to Integrate Into Existing Match Pipelines
 
-| Metric (28-round OT FACEIT demo) | Result |
+| Metric (29-round OT FACEIT demo) | Result |
 |---|---|
 | **Decompress (`.dem.zst`, native `node:zlib`)** | `~1.1–1.2s` |
 | **Parse (`@laihoe/demoparser2`, all 10 players)** | `~2.6–2.7s` |
