@@ -8,7 +8,7 @@ const { pipeline } = require("node:stream/promises");
 const { performance } = require("node:perf_hooks");
 const { parseEvent, parseHeader, parseTicks } = require("@laihoe/demoparser2");
 
-const { TICK_RATE, ms, finalBurst, movementCheck, equipmentAtDeath } = require("./metrics");
+const { TICK_RATE, ms, finalBurst, openingEvidence, movementCheck, equipmentAtDeath } = require("./metrics");
 
 // Rule 6: Weapon accuracy thresholds (u/s)
 const MOVE_THRESHOLDS = {
@@ -302,7 +302,7 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
     )
     .sort((a, b) => a.tick - b.tick);
 
-  // Rule 3: parseTicks ONLY on unique death ticks
+  // Death snapshots provide roster and teammate context
   const uniqueDeathTicks = [...new Set(allLiveDeaths.map((d) => d.tick))].sort((a, b) => a - b);
   const tickRows = uniqueDeathTicks.length
     ? parseTicks(demoPath, ["X", "Y", "Z", "team_num", "is_alive"], uniqueDeathTicks)
@@ -420,12 +420,32 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
     deathsByVictim.get(vicId).push(d);
   }
 
-  // Build 10-player output
+  // Request only opening positions and the immediately preceding ticks in one
+  // extra pass. Sparse parseTicks velocity columns are not used for displacement.
+  const openings = new Map();
+  const requested = new Set();
+  for (const d of allLiveDeaths) {
+    const ctx = getRoundContextForTick(d.tick, d.total_rounds_played);
+    const start = ctx.start ?? matchStartTick;
+    const burst = finalBurst(annotatedFiresByPlayer.get(String(d.user_steamid)) || [], d.tick, start);
+    openings.set(d, { ctx, burst });
+    if (!burst.length) continue;
+    requested.add(burst[0].tick);
+    if (burst[0].tick > start) requested.add(burst[0].tick - 1);
+  }
+  const positions = new Map();
+  if (requested.size) {
+    const samples = parseTicks(demoPath, ["X", "Y", "Z", "is_alive", "is_airborne"],
+      [...requested].sort((a, b) => a - b));
+    for (const row of samples) positions.set(row.tick + ":" + row.steamid, row);
+  }
+  const position = (tick, id) => positions.get(tick + ":" + id);
+
+  // Build player output
   const playersOut = [];
   for (const playerMeta of roster.values()) {
     const playerId = playerMeta.steamid;
     const pDeaths = deathsByVictim.get(playerId) || [];
-    const pFires = annotatedFiresByPlayer.get(playerId) || [];
     const pHurtsTaken = hurtsTakenByPlayer.get(playerId) || [];
 
     const flagCounts = {
@@ -441,7 +461,8 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
       const killerId = d.attacker_steamid ? String(d.attacker_steamid) : "";
       const victimTeam = Number(d.user_team_num);
       const killerWeapon = normWeapon(d.weapon);
-      const { round, afterRoundEnd, start = matchStartTick, end = Infinity } = getRoundContextForTick(d.tick, d.total_rounds_played);
+      const { ctx, burst } = openings.get(d);
+      const { round, afterRoundEnd, start = matchStartTick, end = Infinity } = ctx;
       const holding = d.user_active_weapon_name || "Unknown";
 
       // Classify non-combat deaths without dropping them
@@ -498,6 +519,7 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
           after_round_end: afterRoundEnd,
           non_combat_cause: nonCombatCause,
           engage_dist_u: null,
+          adjacent_speed_u: null,
           traded: false,
           nearest_mate_dist_u: nearestMateDistU,
           movement_check: "excluded",
@@ -507,13 +529,10 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
         continue;
       }
 
-      // Rule 8: engage_dist_u
-      const engageDistU = [d.user_X, d.user_Y, d.user_Z, d.attacker_X, d.attacker_Y, d.attacker_Z].every(Number.isFinite) ? Math.round(
-        dist3D(
-          { x: d.user_X, y: d.user_Y, z: d.user_Z },
-          { x: d.attacker_X, y: d.attacker_Y, z: d.attacker_Z }
-        )
-      ) : null;
+      const tick = burst[0]?.tick;
+      const evidence = tick == null ? { engage_dist_u: null, adjacent_speed_u: null } :
+        openingEvidence(tick > start ? position(tick - 1, playerId) : null,
+          position(tick, playerId), position(tick, killerId));
 
       // Rule 8: traded (teammate killed killer within death.tick < k.tick <= death.tick + 256)
       const trade = allLiveDeaths.find(
@@ -526,7 +545,6 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
           Number(k.attacker_team_num) === victimTeam
       );
 
-      const burst = finalBurst(pFires, d.tick, start);
       const recent = (activity.get(playerId) || []).filter(e => e.tick >= start && e.tick <= d.tick);
       const equips = recent.filter(e => e.type === "item_equip");
       const equipment = equipmentAtDeath(holding, equips, burst, d.tick);
@@ -571,7 +589,7 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
           : null,
       }));
 
-      const check = movementCheck(receiptShots, engageDistU, afterRoundEnd);
+      const check = movementCheck(receiptShots, evidence.engage_dist_u, afterRoundEnd, evidence.adjacent_speed_u);
       if (check === "over") flags.push("FAILED_COUNTER_STRAFE");
       // An airborne opening is observable. A jump Scout is context only.
       if (check === "airborne" && burst[0].weapon !== "ssg08") flags.push("MID_AIR_SHOT");
@@ -587,7 +605,7 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
         holding,
         after_round_end: afterRoundEnd,
         non_combat_cause: null,
-        engage_dist_u: engageDistU,
+        ...evidence,
         traded: Boolean(trade),
         trade_ms: trade ? ms(trade.tick - d.tick) : null,
         movement_check: check,
@@ -609,6 +627,7 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
       name: playerMeta.name || playerId,
       team_num: playerMeta.team_num,
       deaths_total: deathReceipts.length,
+      movement_borderline: deathReceipts.filter(d => d.movement_check === "borderline").length,
       movement_eligible: deathReceipts.filter(d => ["over", "within", "borderline"].includes(d.movement_check)).length,
       flag_counts: flagCounts,
       deaths: deathReceipts,
@@ -622,7 +641,7 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
 
   return {
     payload: {
-      schema_version: 2,
+      schema_version: 3,
       map: mapName,
       tickrate: TICK_RATE,
       parsed_ms: parsedMs,
@@ -698,7 +717,7 @@ function printRawDeathDebug(player, matchStartTick, rawDeaths) {
 
 function printPlayerReport(player, mapName) {
   console.log(`\n=== DEATH RECEIPTS: ${player.name} (${player.steamid}) | ${mapName} | ${player.deaths_total} deaths ===`);
-  console.log("Movement flags: " + player.flag_counts.FAILED_COUNTER_STRAFE + " / " + player.movement_eligible + " eligible openings");
+  console.log("Movement flags: " + player.flag_counts.FAILED_COUNTER_STRAFE + " / " + player.movement_eligible + " eligible openings, " + player.movement_borderline + " borderline");
   for (const [flag, count] of Object.entries(player.flag_counts)) {
     console.log(`  ${flag.padEnd(24)} ${count} / ${player.deaths_total}`);
   }
@@ -713,9 +732,9 @@ function printPlayerReport(player, mapName) {
     console.log(
       `\nR${String(d.round).padStart(2, "0")} | tick ${d.tick} | ${d.place} | Killed by ${d.killer_name} (${d.killer_weapon}${hsStr})${postStr}`
     );
-    console.log("  Opening check: " + d.movement_check + (d.traded ? " | Trade: " + d.trade_ms + " ms" : ""));
+    console.log("  Opening check: " + d.movement_check + " | Adjacent speed: " + (d.adjacent_speed_u == null ? "unavailable" : d.adjacent_speed_u + " u/s") + (d.traded ? " | Trade: " + d.trade_ms + " ms" : ""));
     console.log(
-      `  Holding: ${d.holding} | Dist: ${distStr} | Traded: ${d.traded ? "YES" : "NO"} | Nearest mate: ${mateStr}${ncStr}`
+      `  Holding: ${d.holding} | Opening range: ${distStr} | Traded: ${d.traded ? "YES" : "NO"} | Nearest mate: ${mateStr}${ncStr}`
     );
     console.log(`  Flags: ${flagStr}`);
 

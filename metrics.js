@@ -1,6 +1,6 @@
 "use strict";
 
-// Receipt v2. Time windows are review heuristics, not engine accuracy guarantees.
+// Receipt v3. Time windows are review heuristics, not engine accuracy guarantees.
 const TICK_RATE = 64;
 const BUFFER = 15;
 const KNIFE = /knife|bayonet|karambit|daggers|talon|stiletto|ursus|navaja|bowie|falchion|kukri/i;
@@ -21,7 +21,23 @@ function finalBurst(fires, death, start) {
   return burst.reverse();
 }
 
-function movementCheck(shots, distance, afterRound) {
+// The fire event supplies the first reading. The adjacent interval ends at the
+// opening tick, so no later bullet or post-shot movement is used for verification.
+function openingEvidence(previous, opening, killer) {
+  const hasXY = row => Number.isFinite(row?.X) && Number.isFinite(row?.Y);
+  const located = row => hasXY(row) && Number.isFinite(row.Z);
+  const grounded = row => hasXY(row) && row.is_alive === true && row.is_airborne === false;
+  const range = located(opening) && located(killer) && opening.tick === killer.tick
+    ? Math.round(Math.hypot(opening.X - killer.X, opening.Y - killer.Y, opening.Z - killer.Z))
+    : null;
+  const adjacent = grounded(previous) && grounded(opening) &&
+    previous.tick + 1 === opening.tick && previous.steamid === opening.steamid
+    ? Math.round(TICK_RATE * Math.hypot(opening.X - previous.X, opening.Y - previous.Y))
+    : null;
+  return { engage_dist_u: range, adjacent_speed_u: adjacent };
+}
+
+function movementCheck(shots, distance, afterRound, adjacentSpeed) {
   if (afterRound) return "post_round";
   if (!shots.length) return "no_shots";
   const first = shots[0];
@@ -34,8 +50,10 @@ function movementCheck(shots, distance, afterRound) {
   if (first.threshold_u == null) return "unsupported";
   if (!Number.isFinite(first.speed_u) || !["STAND", "CROUCH"].includes(first.posture))
     return "unknown_motion";
-  if (first.speed_u > first.threshold_u + BUFFER) return "over";
-  return first.speed_u > first.threshold_u ? "borderline" : "within";
+  if (!Number.isFinite(adjacentSpeed)) return "unverified_motion";
+  if (Math.min(first.speed_u, adjacentSpeed) > first.threshold_u + BUFFER) return "over";
+  if (Math.max(first.speed_u, adjacentSpeed) <= first.threshold_u) return "within";
+  return "borderline";
 }
 
 function equipmentAtDeath(holding, equips, fires, tick) {
@@ -59,4 +77,4 @@ function equipmentAtDeath(holding, equips, fires, tick) {
   return result;
 }
 
-module.exports = { TICK_RATE, BUFFER, ms, finalBurst, movementCheck, equipmentAtDeath };
+module.exports = { TICK_RATE, BUFFER, ms, finalBurst, openingEvidence, movementCheck, equipmentAtDeath };

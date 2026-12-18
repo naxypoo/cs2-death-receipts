@@ -5,20 +5,29 @@ const { parseDemoReceipts } = require("./cli");
 const { finalBurst, equipmentAtDeath } = require("./metrics");
 
 function receipt({ speeds = [100], air = [], gap = 2, weapon = "ak47", killer = "ak47",
-  holding = "AK-47", distance = 600, after = false, events = {}, death = {} } = {}) {
+  adjacent = speeds[0], grounded = true, holding = "AK-47", distance = 600, after = false, events = {}, death = {} } = {}) {
   const feed = {
     round_start: [{ tick: 1, total_rounds_played: 0 }],
     round_end: after ? [{ tick: 299 }] : [],
     player_death: [{ tick: 300, user_steamid: "1", user_team_num: 2, user_X: 0, user_Y: 0, user_Z: 0,
       user_active_weapon_name: holding, attacker_steamid: "2", attacker_team_num: 3,
-      attacker_X: distance, attacker_Y: 0, attacker_Z: 0, weapon: killer, ...death }],
+      attacker_X: 900, attacker_Y: 0, attacker_Z: 0, weapon: killer, ...death }],
     weapon_fire: speeds.map((v, i) => ({ user_steamid: "1", user_velocity_X: v, user_velocity_Y: 0,
       user_is_airborne: air.includes(i), user_is_scoped: true, weapon, tick: 300 - gap - 6 * (speeds.length - i - 1) })),
     ...events,
   };
+  const tick = feed.weapon_fire[0]?.tick;
+  const opening = { tick, steamid:"1", X:0, Y:0, Z:0, is_alive:true, is_airborne:!grounded };
+  const frames = [
+    { ...opening, tick:tick-1, X:adjacent == null ? null : -adjacent/64 },
+    opening,
+    { ...opening, steamid:"2", X:distance },
+  ];
   const { payload } = parseDemoReceipts(null, {
     parseHeader: () => ({}), parseEvent: (_, key) => feed[key] || [],
-    parseTicks: () => [{tick:300,steamid:"2",team_num:3},{tick:300,steamid:"3",team_num:3}],
+    parseTicks: (_, fields, ticks) => fields.includes("is_airborne")
+      ? frames.filter(f => ticks.includes(f.tick))
+      : [{tick:300,steamid:"2",team_num:3},{tick:300,steamid:"3",team_num:3}],
   });
   return payload.players.find(p => p.steamid === "1").deaths[0];
 }
@@ -103,4 +112,36 @@ test("trade time in milliseconds, capped at four seconds in the same round", () 
   trade.tick=320;
   events.round_start=[{tick:1,total_rounds_played:0},{tick:310,total_rounds_played:1}];
   assert.equal(receipt({events}).traded,false);
+});
+
+test("both readings must clear the buffered line, including during a fast stop", () => {
+  for (const [a,b,status] of [[115,87,"borderline"],[65,100,"borderline"],[73,74,"borderline"],
+      [88,89,"borderline"],[89,89,"over"],[212,205,"over"],[73,73,"within"],[0,0,"within"],
+      [75,74,"borderline"],[130,null,"unverified_motion"]]) {
+    const d = receipt({speeds:[a],adjacent:b});
+    assert.equal(d.adjacent_speed_u,b);
+    assert.equal(d.movement_check,status);
+    assert.equal(d.flags.includes("FAILED_COUNTER_STRAFE"),status==="over");
+  }
+  assert.equal(receipt({grounded:false}).movement_check,"unverified_motion");
+});
+
+test("use opening range even when the killer is on the opposite side of 350 at death", () => {
+  const far = receipt({distance:375,death:{attacker_X:341}});
+  assert.equal(far.engage_dist_u,375);
+  assert.equal(far.movement_check,"over");
+  assert.equal(receipt({distance:342}).movement_check,"close");
+  assert.equal(receipt({distance:null}).engage_dist_u,null);
+  assert.equal(receipt({speeds:[]}).engage_dist_u,null);
+});
+
+test("adjacent displacement is horizontal and consecutive, range is 3D", () => {
+  const { openingEvidence } = require("./metrics");
+  const a={steamid:"1",tick:20,X:0,Y:0,Z:0,is_alive:true,is_airborne:false};
+  const b={...a,tick:21,X:3,Y:4,Z:20};
+  const k={...b,steamid:"2",Z:400};
+  assert.deepEqual(openingEvidence(a,b,k),{engage_dist_u:380,adjacent_speed_u:320});
+  for (const bad of [null,{...a,is_alive:false},{...a,tick:19},{...a,steamid:"3"},{...a,is_airborne:true}])
+    assert.equal(openingEvidence(bad,b,k).adjacent_speed_u,null);
+  assert.equal(openingEvidence(a,b,{...k,tick:23}).engage_dist_u,null);
 });
