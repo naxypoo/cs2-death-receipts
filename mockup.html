@@ -308,14 +308,14 @@
       border:1px solid var(--border);
       border-radius:6px;
       color:#ced6e2;
-      font-size:13px;
+      font-size:14px;
       font-weight:600;
       text-decoration:none;
-      padding:7px 11px;
+      padding:9px 13px;
       background:var(--surface);
       transition:background .15s, border-color .15s;
     }
-    .featured a span { font:600 12px var(--mono); color:var(--example); }
+    .featured a span { font:600 13px var(--mono); color:var(--example); }
     .featured a:hover, .featured a[aria-current] {
       border-color:color-mix(in srgb,var(--example) 65%,var(--border));
       background:color-mix(in srgb,var(--example) 11%,var(--bg));
@@ -356,7 +356,7 @@
     .sequence li:last-child::before { background:var(--muted); }
     .sequence time { color:var(--muted); font:13px var(--mono); }
     .sequence b { font-size:15px; }
-    @media (max-width:1100px) {
+    @media (max-width:1160px) {
       .featured { order:3; width:100%; }
     }
     @media (max-width:600px) {
@@ -531,7 +531,9 @@
     details.guide-card .rules summary { display:block; list-style:disclosure-closed; padding:12px 0; }
     .rules summary::before { content:"+ "; color:var(--orange); }
     .rules[open] summary::before { content:"− "; }
-    .rules p { margin:0 0 14px; color:var(--muted); line-height:1.6; }
+    .rules .guide-grid { padding:8px 0 20px; gap:18px 30px; }
+    .rules .guide-col { padding:0; }
+    .rules .guide-col h3 { color:#c4d0df; }
     .rules strong { color:var(--text); }
     .guide-col p { font-size:14px; line-height:1.55; }
     .guide-col h3, .guide-pill, .guide-toggle-hint { font-size:12px; }
@@ -595,16 +597,18 @@
     .figure h3 { font-size:16px; margin:0; letter-spacing:-.02em; }
     .legend { font:12px var(--mono); gap:12px; color:#c3ccdc; }
     .legend span { display:flex;align-items:center;gap:6px; }
-    .legend span:before { content:"";width:18px;border-top:1px dashed #e9ebf3; }
-    .legend span:first-child:before { border-top:2px solid #c4a368; }
+    .legend span:before { content:"";width:18px;border-top:2px dashed #e8ecf5; }
+    .legend span:first-child:before { border-top:2px solid #e8bc71; }
     .plot { position:relative; display:flex; align-items:flex-end; height:158px; margin-top:14px;
       background:repeating-linear-gradient(to top,#ffffff0b 0 1px,transparent 1px 25%); border-bottom:1px solid #424a58; }
-    .band { position:absolute; width:100%; background:#e8af4112; border-bottom:1px solid #c4a368; border-top:1px dashed #cdd3db; z-index:1; }
+    .band { position:absolute; width:100%; background:rgba(232,175,65,.17); border-bottom:2px solid #e8bc71; border-top:2px dashed #e8ecf5; z-index:1; }
     .column { position:relative; display:flex; justify-content:center; color:var(--muted); flex:1; }
     .column b { position:absolute; bottom:100%; white-space:nowrap; z-index:2; padding:0 4px 4px; background:var(--bg); font:700 18px var(--mono); }
     .column small { font:500 12px var(--mono); }
     .column i { width:42%; max-width:76px; background:linear-gradient(180deg,currentColor,color-mix(in srgb,currentColor 26%,transparent)); border-radius:2px 2px 0 0; }
     .column i:before { content:""; display:block; height:min(3px,100%); background:currentColor; }
+    .column.neutral i { color:#859bb6; }
+    .column.neutral b { color:#b7c7da; }
     .column.over { color:var(--orange); }
     .column.within { color:var(--mint); }
     .column.borderline { color:var(--gold); }
@@ -804,12 +808,12 @@
         <section class="guide-col">
           <h3>Read a receipt</h3>
           <p>Pick a player, then a round. Orange marks a flagged death. Yellow marks a borderline opening with no movement flag. Each death counts once, even with several flags.</p>
-          <p><strong>Only the opening shot gets a movement check.</strong> The next two show context. Speed is in units per second (u/s), with damage below. We don't grade sprays, recoil or aim.</p>
+          <p><strong>Only the opening shot gets a movement check.</strong> Blue-gray bars show context only. Speed is in units per second (u/s), with damage below. We don't grade sprays, recoil or aim.</p>
         </section>
         <section class="guide-col col-filters">
           <h3>Understand the lines</h3>
-          <p>The solid line is the estimated weapon threshold. The dashed line adds a 15 u/s margin for timing uncertainty.</p>
-          <p>For an AK-47, both readings at or below 73 u/s are within threshold. <strong>Both must exceed 88 u/s to flag.</strong> Anything in between or crossing a line is borderline.</p>
+          <p>We compare opening speed with speed over the previous tick. The solid line marks the estimated weapon threshold. The amber band adds a 15 u/s buffer up to the dashed line.</p>
+          <p>For an AK-47, both readings at or below 73 u/s are within threshold. <strong>Both must exceed 88 u/s to flag.</strong> Other eligible openings are borderline.</p>
         </section>
         <section class="guide-col col-limits">
           <h3>Check the replay</h3>
@@ -819,12 +823,38 @@
       </div>
       <details class="rules">
         <summary>Which deaths count? View timing, exclusions and quick-switch rules</summary>
-        <p><strong>Final burst.</strong> Last gunfire within 2.5 seconds of death. Work back to the first shot with the same weapon and gaps up to 250 ms. If firing stopped over one second before death, or all hits were on other players, the burst is context only.</p>
-        <p><strong>Movement.</strong> We check selected rifles, AWP, Scout and Deagle when the eventual killer is more than 350 units away at the opening shot. That player may not have been the target. We never substitute the distance at death.</p>
-        <p><strong>Adjacent tick.</strong> We compare the recorded opening speed with horizontal movement from the preceding tick to the firing tick. This is a timing check on one shot. Missing range or missing grounded speed excludes the opening from movement totals. The margin is a review rule, not an exact measure of timing error.</p>
-        <p><strong>Other flags.</strong> We flag eligible airborne openings except jump Scouts. Holding utility, C4 or a knife at death gets a separate flag. We exempt detected objective use and direct AWP or Scout switches to knife within one second of firing. Unverified sniper switches are marked separately.</p>
-        <p><strong>Context.</strong> Multiple attackers means gun damage from at least two enemies in one second. A trade means a teammate killed the killer within four seconds. Flash, reload and plant events give clues about timing. Post-round, fire, bomb explosion, team and self/world deaths stay in All deaths without mechanical flags.</p>
-        <p><strong>Older files.</strong> Version 1 shows the original flags. The opening may be missing. Version 2 uses one speed reading and distance at death. Reparse for version 3 checks.</p>
+        <div class="guide-grid">
+          <section class="guide-col">
+            <h3>Find the opening shot</h3>
+            <p>Start with the last shot in the <strong>2.5 seconds</strong> before death. Trace back through the same weapon’s shots while gaps stay at or below <strong>250 ms</strong>.</p>
+            <p>The burst is context only if firing stopped over a second before death or every hit was on another player.</p>
+          </section>
+          <section class="guide-col">
+            <h3>Check the distance</h3>
+            <p>We check selected rifles, the AWP, Scout and Deagle when the eventual killer was <strong>over 350 units away</strong> at the opening shot.</p>
+            <p>You may have been aiming at someone else. We never substitute the distance at death.</p>
+          </section>
+          <section class="guide-col">
+            <h3>Verify the speed</h3>
+            <p>We compare the recorded opening speed with the speed calculated from horizontal travel since the previous tick.</p>
+            <p>Missing range or either grounded speed excludes the opening. The <strong>15 u/s buffer</strong> is a review rule. Actual timing uncertainty varies.</p>
+          </section>
+          <section class="guide-col">
+            <h3>Air and equipment</h3>
+            <p>Eligible airborne openings get a flag except for Scout jump shots. Utility, C4 or a knife equipped at death gets a separate flag.</p>
+            <p>Detected objective use is exempt. So is a direct switch from AWP or Scout to knife within <strong>one second</strong> of firing. Unverified switches are labeled separately.</p>
+          </section>
+          <section class="guide-col">
+            <h3>Fight context</h3>
+            <p><strong>Multiple attackers</strong> means gun damage from at least two enemies in one second. A <strong>trade</strong> means a teammate killed the killer within four seconds.</p>
+            <p>Flash, reload and plant events help explain the timing.</p>
+          </section>
+          <section class="guide-col">
+            <h3>Excluded deaths</h3>
+            <p>Post-round deaths, fire, bomb explosions, team kills, suicides and world damage remain visible in <strong>All deaths</strong>.</p>
+            <p>They receive no mechanical flags.</p>
+          </section>
+        </div>
       </details>
     </details>
     <div class="layout">
@@ -1389,8 +1419,8 @@
 
       loadMatch(result.data,true);
       setLoaderStatus("Loaded " + file.name + (result.data.schema_version === 1 ?
-        " · Legacy v1 flags. Reparse for opening checks." : result.data.schema_version === 2 ?
-        " · V2 uses one reading and range at death. Reparse for neighboring ticks." : " · Processed in this browser."), "info");
+        " · Legacy v1 preserves the original flags. The opening shot may be missing. Reparse with v3 for opening checks." : result.data.schema_version === 2 ?
+        " · Legacy v2 uses one speed reading and distance at death. Reparse with v3 for adjacent ticks and opening range." : " · Processed in this browser."), "info");
     }
 
     function fallbackCopy(text) {
@@ -1670,9 +1700,10 @@
         const limit = first.threshold_u + MOVE_TOLERANCE_U;
         if (check === 'over') return 'Both readings exceeded the ' + limit + ' u/s review line.';
         if (check === 'within') return 'Both readings were at or below the estimated ' + first.threshold_u + ' u/s base.';
-        return Math.max(first.speed_u,d.adjacent_speed_u) > limit
+        const readings = 'Opening speed was ' + speed(first) + ' and the adjacent tick measured ' + d.adjacent_speed_u + ' u/s. ';
+        return readings + (Math.max(first.speed_u,d.adjacent_speed_u) > limit
           ? 'Only one reading exceeded ' + limit + ' u/s. No movement flag.'
-          : 'At least one reading was inside the 15 u/s buffer. No movement flag.';
+          : 'At least one reading fell in the ' + MOVE_TOLERANCE_U + ' u/s buffer. No movement flag.');
       }
       if (eligible(d)) {
         const delta = first.speed_u - first.threshold_u - MOVE_TOLERANCE_U;
@@ -1736,8 +1767,7 @@
       const band = base == null ? '' : '<div class="band" style="bottom:' + pct(base) + ';height:' + pct(MOVE_TOLERANCE_U) + '"></div>';
       const bars = shots.map((s,i) => {
         const value = s.speed_u == null ? 'N/A' : s.speed_u + '<small> u/s</small>';
-        const tone = i === 0 && base != null ? d.movement_check : base == null || s.speed_u == null || s.posture === 'AIR' ? '' :
-          s.speed_u > limit ? 'over' : s.speed_u > base ? 'borderline' : 'within';
+        const tone = i === 0 && base != null ? d.movement_check : 'neutral';
         return '<div class="column ' + tone + '" style="height:' + pct(s.speed_u || 0) + '">' +
           '<b>' + value + '</b><i></i></div>';
       }).join('');
