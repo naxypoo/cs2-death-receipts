@@ -294,24 +294,78 @@
       background: var(--surface-2);
     }
 
-    .tool-btn-featured {
-      border-color: rgba(255, 85, 0, 0.38);
-      background: rgba(255, 85, 0, 0.08);
-      color: #edf1f7;
+    .featured {
+      display:flex;
+      align-items:center;
+      flex-wrap:wrap;
+      gap:6px;
     }
-
-    .tool-btn-featured:hover {
-      border-color: rgba(255, 85, 0, 0.68);
-      background: rgba(255, 85, 0, 0.16);
-      color: #ffffff;
+    .featured .mini { color:var(--muted); margin-right:5px; }
+    .featured a {
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      border:1px solid var(--border);
+      border-radius:6px;
+      color:#ced6e2;
+      font-size:13px;
+      font-weight:600;
+      text-decoration:none;
+      padding:7px 11px;
+      background:var(--surface);
+      transition:background .15s, border-color .15s;
     }
-
-    .tool-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--accent);
-      flex-shrink: 0;
+    .featured a span { font:600 12px var(--mono); color:var(--example); }
+    .featured a:hover, .featured a[aria-current] {
+      border-color:color-mix(in srgb,var(--example) 65%,var(--border));
+      background:color-mix(in srgb,var(--example) 11%,var(--bg));
+      color:var(--text);
+    }
+    .featured a[aria-current] { box-shadow:inset 0 -2px var(--example); }
+    .featured .over { --example:var(--orange); }
+    .featured .borderline { --example:var(--gold); }
+    .featured .exempt { --example:var(--mint); }
+    .sequence {
+      display:flex;
+      justify-content:space-between;
+      position:relative;
+      padding:0;
+      margin:24px 0 8px;
+      list-style:none;
+    }
+    .sequence::before { content:""; position:absolute; left:5px; right:5px; height:2px; top:5px; background:#3c5060; }
+    .sequence li { display:grid; justify-items:start; position:relative; gap:5px; }
+    .sequence li::before {
+      content:"";
+      width:12px;
+      height:12px;
+      border-radius:50%;
+      background:var(--mint);
+      box-shadow:0 0 0 4px var(--bg);
+      margin-bottom:6px;
+    }
+    .sequence li:nth-child(2) { justify-items:center; }
+    @media (min-width:601px) {
+      .sequence li:nth-child(2) {
+        position:absolute;
+        left:clamp(155px, var(--switch-position), 100% - 120px);
+        transform:translateX(-50%);
+      }
+    }
+    .sequence li:last-child { justify-items:end; }
+    .sequence li:last-child::before { background:var(--muted); }
+    .sequence time { color:var(--muted); font:13px var(--mono); }
+    .sequence b { font-size:15px; }
+    @media (max-width:1100px) {
+      .featured { order:3; width:100%; }
+    }
+    @media (max-width:600px) {
+      .featured .mini { width:100%; }
+      .featured a { flex:1; flex-direction:column; align-items:start; gap:3px; padding:8px; font-size:12px; }
+      .sequence b, .sequence time { font-size:12px; }
+      .sequence li { width:32%; }
+      .sequence li:nth-child(2) { text-align:center; }
+      .sequence li:last-child { text-align:right; }
     }
 
     .tool-btn-reset {
@@ -710,16 +764,8 @@
 
       <div class="topbar-sub">
         <div id="match-bar" class="match-bar"></div>
+        <nav id="featured" class="featured" aria-label="Featured receipts"></nav>
         <div class="toolbar-actions">
-          <button
-            type="button"
-            id="featured-jump-btn"
-            class="tool-btn tool-btn-featured"
-            aria-label="View featured receipt for nax round 9"
-          >
-            <span class="tool-dot" aria-hidden="true"></span>
-            <span>Featured · nax R09</span>
-          </button>
           <input
             type="file"
             id="receipts-file-input"
@@ -1528,6 +1574,60 @@
         (s.hit.vs_killer === false ? ' (other player)' : '');
     }
 
+    // Stable keys in the embedded Anubis sample only. Other matches may share ticks.
+    const examples = [
+      { hash:'#r09', key:'p04', tick:67181, mode:'flags', tone:'over', label:'Shot while moving' },
+      { hash:'#borderline', key:'p01', tick:32829, mode:'borderline', tone:'borderline', label:'Borderline' },
+      { hash:'#quick-switch', key:'p05', tick:186106, mode:'all', tone:'exempt', label:'Quick-switch exemption' },
+    ];
+
+    function featuredReceipts(match) {
+      return examples.map(example => {
+        const player = match.players.find(p => p.player_key === example.key);
+        const death = player?.deaths.find(d => d.tick === example.tick);
+        return { ...example, player, death };
+      }).filter(item => item.death);
+    }
+
+    function showExample(hash) {
+      if (isCustomMatch) return;
+      const receipts = featuredReceipts(SAMPLE_MATCH);
+      const item = receipts.find(ex => ex.hash === hash.toLowerCase()) || receipts[0];
+      if (!item) return selectPlayer(getSortedLobby()[0].player_key);
+      selectPlayer(item.key, item);
+    }
+
+    function highlightExample() {
+      const hash = !isCustomMatch && featuredReceipts(SAMPLE_MATCH).find(ex => ex.death === current)?.hash;
+      if (examples.some(ex => ex.hash === location.hash.toLowerCase()) && location.hash.toLowerCase() !== hash) {
+        history.replaceState(null,'',location.href.split('#')[0]);
+      }
+      for (const link of byId('featured').querySelectorAll('a')) {
+        if (link.hash === hash) link.setAttribute('aria-current','true');
+        else link.removeAttribute('aria-current');
+      }
+    }
+
+    function switchTiming(d) {
+      const shot = d.shots.at(-1);
+      const eq = d.equipment;
+      if (eq?.switch_status !== 'likely' || !shot || !['awp','ssg08'].includes(shot.weapon) ||
+          !Number.isFinite(eq.equipped_ms) || eq.equipped_ms < 0 ||
+          -shot.ms_before < eq.equipped_ms || -shot.ms_before > 1000) return null;
+      return { weapon:fmtWeapon(shot.weapon), fired:-shot.ms_before, held:eq.equipped_ms };
+    }
+
+    function switchSequence(d) {
+      const timing = switchTiming(d);
+      if (!timing) return '';
+      const position = timing.fired ? 100 * (timing.fired - timing.held) / timing.fired : 50;
+      const events = [[timing.fired, timing.weapon+' fired'], [timing.held,'Knife equipped'], [0,'Death']];
+      return '<div class="figure"><div class="between"><h3>Weapon switch</h3>' +
+        '<span class="fine">Time before death</span></div><ol class="sequence" style="--switch-position:'+position+'%">' +
+        events.map(([ms,label])=>'<li><time datetime="PT'+ms/1000+'S">'+ms+' ms</time><b>'+esc(label)+'</b></li>').join('') +
+        '</ol><p class="fine">The knife followed the sniper shot directly. The demo shows the sequence, but intent requires replay review.</p></div>';
+    }
+
     function headline(d) {
       const cases = {
         over: 'Moving too fast <em>on shot one.</em>',
@@ -1550,7 +1650,7 @@
       if (d.non_combat_cause) return esc(d.non_combat_cause.replaceAll('_',' ').toLowerCase()) + ' · excluded';
       if (d.movement_check === 'over') return cases.over;
       if (d.flags.includes('CAUGHT_UTIL_OR_KNIFE')) return esc(d.holding) + ' <em>equipped at death.</em>';
-      if (d.equipment?.switch_status === 'likely') return 'Likely sniper quick-switch.';
+      if (d.equipment?.switch_status === 'likely') return 'Likely <em class="clear">sniper quick-switch.</em>';
       if (d.planting) return 'Plant attempt before death.';
       if (d.defusing) return 'Defusing at death.';
       return cases[d.movement_check] || 'Review this death';
@@ -1561,6 +1661,11 @@
       const check = d.movement_check;
       if (activeData.schema_version === 1)
         return 'Original flags preserved. The first stored shot may be mid-burst. Reparse with v3 for opening checks.';
+      const timing = switchTiming(d);
+      if (timing && !hasMechanicalFlag(d)) {
+        return 'Death came ' + timing.fired + ' ms after the ' + timing.weapon +
+          ' shot, inside the one-second exemption. No knife flag.';
+      }
       if (eligible(d) && activeData.schema_version === 3) {
         const limit = first.threshold_u + MOVE_TOLERANCE_U;
         if (check === 'over') return 'Both readings exceeded the ' + limit + ' u/s review line.';
@@ -1611,8 +1716,8 @@
       if (d.defusing) items.push('Defusing');
       if (d.planting) items.push('Recent plant attempt');
       if (d.reload_ms != null) items.push('Reload event ' + d.reload_ms + ' ms earlier');
-      if (eq?.switch_status) items.push(eq.switch_status === 'likely' ? 'Sniper → knife · exempt' : 'Switch unverified · exempt');
-      if (d.flags.includes('CAUGHT_UTIL_OR_KNIFE') || eq?.switch_status)
+      if (eq?.switch_status && !switchTiming(d)) items.push(eq.switch_status === 'likely' ? 'Sniper → knife · exempt' : 'Switch unverified · exempt');
+      if (d.flags.includes('CAUGHT_UTIL_OR_KNIFE') || (eq?.switch_status && !switchTiming(d)))
         items.push(esc(d.holding) + (eq?.equipped_ms != null ? ' held for ' + eq.equipped_ms + ' ms' : ' equipped'));
       if (d.flags.includes('MID_AIR_SHOT')) items.push('Airborne opening');
       return items.length ? '<div class="context">' + items.map(t=>'<span>'+t+'</span>').join('') + '</div>' : '';
@@ -1659,7 +1764,7 @@
         (activeData.schema_version===3 && d.shots.length ? '<br>Adjacent speed from horizontal displacement, ticks ' +
           (d.shots[0].tick-1)+'–'+d.shots[0].tick+' · '+(d.adjacent_speed_u==null?'unavailable':d.adjacent_speed_u+' u/s') : '') +
         ' · Nearest teammate at death within 180 u elevation ' + (d.nearest_mate_dist_u==null?'unavailable':d.nearest_mate_dist_u+' u') +
-        '</p>' + (rows ? '<div class="table-scroll"><table><thead><tr><th>Shot</th><th>Tick</th><th>Time</th><th>Weapon</th><th>Speed</th><th>Stance</th><th>Result</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
+        '</p>' + (switchTiming(d) ? chart(d) : '') + (rows ? '<div class="table-scroll"><table><thead><tr><th>Shot</th><th>Tick</th><th>Time</th><th>Weapon</th><th>Speed</th><th>Stance</th><th>Result</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
         '<p class="between"><code>' + cmd + '</code><button class="tool-btn" data-copy="' + cmd + '">Copy demo command</button></p></details>';
     }
 
@@ -1702,6 +1807,7 @@
       if (!list.includes(current)) current = list[0];
       const d = current;
       const borderline = p.deaths.filter(isBorderline).length;
+      highlightExample();
       timeline(p);
       byId('summary').innerHTML = '<div class="identity"><b>'+esc(p.name)+'</b><span>Movement · '+
         coverage(p)+'</span></div><div class="switches"><button data-mode="flags" aria-pressed="'+(viewMode==='flags')+
@@ -1713,13 +1819,13 @@
         esc(fmtCallout(d.place))+' &nbsp;/&nbsp; '+esc(d.shots.length?fmtWeapon(d.shots[0].weapon):d.holding) +
         '</div><h2>'+headline(d)+'</h2><div class="meta"><b>'+esc(p.name)+'</b> killed by <b>'+esc(d.killer_name)+
         '</b> · '+esc(fmtWeapon(d.killer_weapon))+(d.headshot?' · Headshot':'')+'</div><p>'+evidence(d)+'</p>'+
-        verification(d)+context(d)+'</div>'+chart(d)+details(d) : '<p>'+(p.deaths.length?'No flagged deaths. Select All deaths to review this player.':'No deaths recorded.')+'</p>';
+        verification(d)+context(d)+'</div>'+(switchSequence(d)||chart(d))+details(d) : '<p>'+(p.deaths.length?'No flagged deaths. Select All deaths to review this player.':'No deaths recorded.')+'</p>';
       const options = MECHANICAL_FLAGS.filter(f=>p.flag_counts[f]).map(f=>'<option value="'+f+'" '+(flagFilter===f?'selected':'')+'>'+
         FLAG_LABELS[f].name+' ('+p.flag_counts[f]+')</option>').join('');
       byId('list-header').innerHTML = '<b>Rounds · '+list.length+'</b>' +
         (viewMode==='flags' && options ? '<select id="filter" aria-label="Filter flagged deaths"><option value="">All flags</option>'+options+'</select>':'');
       byId('entries').innerHTML = list.map(row=>{
-        const label = [...flags(row), ...(isBorderline(row)?['Borderline']:[])].join(' · ') ||
+        const label = (switchTiming(row) && !hasMechanicalFlag(row) ? 'Quick-switch exemption' : '') || [...flags(row), ...(isBorderline(row)?['Borderline']:[])].join(' · ') ||
           (row.movement_check==='unverified_motion' ? 'Unverified' : '') || (row.after_round_end?'Post-round':row.non_combat_cause?'Excluded':
           row.traded?'Traded':row.flags.includes('CROSSFIRED')?'Multiple attackers':'No flag');
         return '<button class="entry" aria-pressed="'+(row===d)+'" data-index="'+ row.stable_idx +'"><span class="round">'+
@@ -1730,12 +1836,11 @@
       if (focus) document.querySelector(focus)?.focus({preventScroll:true});
     }
 
-    function selectPlayer(key, featured=false) {
+    function selectPlayer(key, example=null) {
       selectedPlayerKey = key;
-      const p = selected();
-      viewMode = flaggedDeathCount(p) ? 'flags' : 'all';
+      viewMode = example?.mode || (flaggedDeathCount(selected()) ? 'flags' : 'all');
       flagFilter = null;
-      current = featured ? p.deaths.find(d=>d.round===9) : null;
+      current = example?.death || null;
       renderLobby();
       renderDesk();
     }
@@ -1746,16 +1851,27 @@
       const ds = data.players.flatMap(p=>p.deaths);
       byId('match-bar').innerHTML = '<b>'+esc(fmtMapName(data.map))+'</b> · '+Math.max(0,...ds.map(d=>d.round))+
         ' rounds · '+ds.length+' deaths · '+ (custom?'Local file':'Sample match');
-      byId('featured-jump-btn').hidden = custom;
+      byId('featured').hidden = custom;
       byId('reset-sample-btn').hidden = !custom;
       byId('source').textContent = custom ? 'Local match · v'+data.schema_version : 'FACEIT · Anubis · Parsed with demoparser2';
-      if (!custom) selectPlayer(data.players.find(p=>p.name.toLowerCase()==='nax').player_key,true);
+      if (!custom) showExample(location.hash);
       else selectPlayer(getSortedLobby()[0].player_key);
     }
 
     (function init() {
       setupDemosMenu();
       SAMPLE_MATCH = normalizeMatchData(RECEIPTS_DATA,'p',true);
+      const featured = byId('featured');
+      featured.innerHTML = '<span class="mini">Featured</span>' + featuredReceipts(SAMPLE_MATCH).map(item =>
+        '<a href="'+item.hash+'" class="'+item.tone+'"><span>'+roundLabel(item.death)+'</span>'+item.label+'</a>'
+      ).join('');
+      featured.addEventListener('click',e=>{
+        const link = e.target.closest('a');
+        if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        if (location.hash !== link.hash) history.pushState(null,'',link.hash);
+        showExample(link.hash);
+      });
       loadMatch(SAMPLE_MATCH,false);
       byId('compare').onclick = () => byId('comparison').showModal();
       byId('mobile-picker').onchange = e => selectPlayer(e.target.value);
@@ -1767,16 +1883,11 @@
       };
       byId('reset-sample-btn').onclick = () => {
         setLoaderStatus('');
+        if (location.hash) history.replaceState(null,'',location.href.split('#')[0]);
         loadMatch(SAMPLE_MATCH,false);
-        byId('featured-jump-btn').focus();
+        featured.querySelector('a[aria-current]')?.focus();
       };
-      byId('featured-jump-btn').onclick = () => {
-        loadMatch(SAMPLE_MATCH,false);
-        location.hash = 'r09';
-      };
-      window.addEventListener('hashchange',()=>{
-        if (!isCustomMatch && location.hash.toLowerCase()==='#r09') loadMatch(SAMPLE_MATCH,false);
-      });
+      window.addEventListener('hashchange',()=>showExample(location.hash));
       byId('desk').addEventListener('change',e=>{
         if (e.target.id!=='filter') return;
         flagFilter = e.target.value || null;

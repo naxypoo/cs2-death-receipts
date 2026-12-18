@@ -9,7 +9,7 @@ Lightweight Counter-Strike 2 demo parser and interactive death-receipt concept U
 
 ## Reading version 3 receipts
 
-Open `mockup.html` locally and select **Load receipts.json**. The bundled match uses the same rules as the CLI. The viewer preserves version 1 flags as legacy results because truncated bursts cannot reliably be recovered from those files. Version 2 retains its single-speed checks and distance at death. Reparse the original demo for paired readings and opening range.
+Open `mockup.html` locally to explore the original Anubis match. The featured links open a confirmed movement flag (`#r09`), a borderline opening (`#borderline`) and an exempt AWP-to-knife switch (`#quick-switch`). Select **Load receipts.json** to inspect your own match. The bundled match uses the same rules as the CLI. The viewer preserves version 1 flags as legacy results because truncated bursts cannot reliably be recovered from those files. Version 2 retains its single-speed checks and distance at death. Reparse the original demo for paired readings and opening range.
 
 - The last gunshot must be within 160 ticks of death. Trace the complete same-weapon burst back through gaps up to 16 ticks in the same round. Use only the opening for movement. Later shots provide evidence without grading spray accuracy, recoil control or patterns.
 - Skip bursts ending more than 64 ticks earlier or hitting only other players. Misses do not identify the intended target. Range uses 3D distance to the eventual killer at the opening tick, even if the shot was aimed elsewhere. Missing opening range stays unavailable. Hits use the first matching weapon damage event on the same or following tick, so multi-target hits can be incomplete.
