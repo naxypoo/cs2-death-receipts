@@ -8,7 +8,7 @@ const { pipeline } = require("node:stream/promises");
 const { performance } = require("node:perf_hooks");
 const { parseEvent, parseHeader, parseTicks } = require("@laihoe/demoparser2");
 
-const TICK_RATE = 64;
+const { TICK_RATE, ms, finalBurst, movementCheck, equipmentAtDeath } = require("./metrics");
 
 // Rule 6: Weapon accuracy thresholds (u/s)
 const MOVE_THRESHOLDS = {
@@ -49,7 +49,7 @@ const HITGROUPS = {
 const normWeapon = (w) => String(w || "").replace(/^weapon_/, "").toLowerCase().trim();
 const dist3D = (a, b) =>
   Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0), (a.z || 0) - (b.z || 0));
-const speed2D = (vx, vy) => Math.hypot(Number(vx || 0), Number(vy || 0));
+const speed2D = (vx, vy) => Math.hypot(vx, vy);
 
 function fmtHitgroup(hg) {
   if (typeof hg === "number") return HITGROUPS[hg] || `hg${hg}`;
@@ -57,6 +57,7 @@ function fmtHitgroup(hg) {
 }
 
 function getMoveThreshold(weapon, isScoped) {
+  if (weapon === "awp" && isScoped == null) return null;
   if (weapon === "awp" && isScoped) return 34;
   return Object.prototype.hasOwnProperty.call(MOVE_THRESHOLDS, weapon)
     ? MOVE_THRESHOLDS[weapon]
@@ -109,7 +110,7 @@ async function prepareDemoPath(inputPath) {
   };
 }
 
-function resolveMatchBoundary(demoPath, rawRoundStarts, rawFires) {
+function resolveMatchBoundary(demoPath, rawRoundStarts, rawFires, parseEvent) {
   // Rule 1: Last round_announce_match_start where total_rounds_played === 0
   let matchStartEvents = [];
   try {
@@ -211,13 +212,14 @@ function buildRoundMapper(rawRoundStarts, rawRoundEnds, matchStartTick) {
       (re) => re.tick >= curStartTick && re.tick < nextStartTick && re.tick < tick
     );
 
-    return { round, afterRoundEnd };
+    return { round, afterRoundEnd, start: curStartTick, end: nextStartTick };
   }
 
   return { getRoundContextForTick, roundCount: deduped.length };
 }
 
-function parseDemoReceipts(demoPath) {
+function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTicks }) {
+  const { parseHeader, parseEvent, parseTicks } = source;
   const t0 = performance.now();
 
   const header = parseHeader(demoPath) || {};
@@ -240,7 +242,7 @@ function parseDemoReceipts(demoPath) {
   const rawDeaths = parseEvent(
     demoPath,
     "player_death",
-    ["X", "Y", "Z", "team_num", "active_weapon_name", "last_place_name"],
+    ["X", "Y", "Z", "team_num", "active_weapon_name", "last_place_name", "is_defusing", "flash_duration"],
     ["total_rounds_played", "is_warmup_period"]
   );
 
@@ -258,8 +260,19 @@ function parseDemoReceipts(demoPath) {
     ["is_warmup_period"]
   );
 
+  const activity = new Map();
+  for (const type of ["item_equip", "weapon_reload", "bomb_beginplant", "bomb_abortplant", "bomb_planted"]) {
+    for (const event of parseEvent(demoPath, type, [], ["is_warmup_period"])) {
+      if (!event.user_steamid || event.is_warmup_period) continue;
+      const id = String(event.user_steamid);
+      if (!activity.has(id)) activity.set(id, []);
+      activity.get(id).push({ type, tick: event.tick, item: normWeapon(event.item) });
+    }
+  }
+  for (const events of activity.values()) events.sort((a, b) => a.tick - b.tick);
+
   // Rule 1: Live match boundary
-  const { matchStartTick } = resolveMatchBoundary(demoPath, rawRoundStarts, rawFires);
+  const { matchStartTick } = resolveMatchBoundary(demoPath, rawRoundStarts, rawFires, parseEvent);
   const { getRoundContextForTick } = buildRoundMapper(rawRoundStarts, rawRoundEnds, matchStartTick);
 
   // Filter all events to live match (tick >= matchStartTick && !is_warmup_period)
@@ -355,12 +368,13 @@ function parseDemoReceipts(demoPath) {
 
     const annotated = pFires.map((f) => {
       const weapon = normWeapon(f.weapon);
-      const isScoped = Boolean(f.user_is_scoped);
+      const isScoped = f.user_is_scoped;
       const isAirborne = Boolean(f.user_is_airborne);
       const duckAmount = Number(f.user_duck_amount || 0);
-      const speedU = Math.round(speed2D(f.user_velocity_X, f.user_velocity_Y));
+      const speedU = Number.isFinite(f.user_velocity_X) && Number.isFinite(f.user_velocity_Y)
+        ? Math.round(speed2D(f.user_velocity_X, f.user_velocity_Y)) : null;
       const thresholdU = getMoveThreshold(weapon, isScoped);
-      const posture = isAirborne ? "AIR" : duckAmount >= 0.75 ? "CROUCH" : "STAND";
+      const posture = f.user_is_airborne == null ? "UNKNOWN" : isAirborne ? "AIR" : duckAmount >= 0.75 ? "CROUCH" : "STAND";
 
       // Advance cursor past hurts older than fire.tick
       while (hurtCursor < pHurts.length && pHurts[hurtCursor].tick < f.tick) {
@@ -370,7 +384,7 @@ function parseDemoReceipts(demoPath) {
       let matchedHurt = null;
       for (let i = hurtCursor; i < pHurts.length; i++) {
         if (pHurts[i].tick > f.tick + 1) break;
-        if (usedHurtIdx.has(i)) continue;
+        if (usedHurtIdx.has(i) || normWeapon(pHurts[i].weapon) !== weapon) continue;
         // Skip self-damage if any
         if (String(pHurts[i].user_steamid) === playerId) continue;
         usedHurtIdx.add(i);
@@ -427,7 +441,7 @@ function parseDemoReceipts(demoPath) {
       const killerId = d.attacker_steamid ? String(d.attacker_steamid) : "";
       const victimTeam = Number(d.user_team_num);
       const killerWeapon = normWeapon(d.weapon);
-      const { round, afterRoundEnd } = getRoundContextForTick(d.tick, d.total_rounds_played);
+      const { round, afterRoundEnd, start = matchStartTick, end = Infinity } = getRoundContextForTick(d.tick, d.total_rounds_played);
       const holding = d.user_active_weapon_name || "Unknown";
 
       // Classify non-combat deaths without dropping them
@@ -438,6 +452,8 @@ function parseDemoReceipts(demoPath) {
         nonCombatCause = "SELF_OR_WORLD";
       } else if (Number(d.attacker_team_num) === victimTeam) {
         nonCombatCause = "TEAMKILL";
+      } else if (["inferno", "molotov", "incgrenade"].includes(killerWeapon)) {
+        nonCombatCause = "FIRE_DAMAGE";
       }
 
       // Rule 8: nearest_mate_dist_u (closest alive teammate on same floor |dZ| <= 180)
@@ -450,14 +466,14 @@ function parseDemoReceipts(demoPath) {
         if (
           sid !== playerId &&
           Number(r.team_num) === victimTeam &&
-          Boolean(r.is_alive) &&
+          Boolean(r.is_alive) && [r.X,r.Y,r.Z].every(Number.isFinite) &&
           Math.abs(Number(d.user_Z || 0) - Number(r.Z || 0)) <= 180
         ) {
           sameFloorAliveMates.push(r);
         }
       }
 
-      const nearestMateDistU = sameFloorAliveMates.length
+      const nearestMateDistU = [d.user_X,d.user_Y,d.user_Z].every(Number.isFinite) && sameFloorAliveMates.length
         ? Math.round(
             Math.min(
               ...sameFloorAliveMates.map((m) =>
@@ -484,6 +500,7 @@ function parseDemoReceipts(demoPath) {
           engage_dist_u: null,
           traded: false,
           nearest_mate_dist_u: nearestMateDistU,
+          movement_check: "excluded",
           flags: [],
           shots: [],
         });
@@ -491,17 +508,17 @@ function parseDemoReceipts(demoPath) {
       }
 
       // Rule 8: engage_dist_u
-      const engageDistU = Math.round(
+      const engageDistU = [d.user_X, d.user_Y, d.user_Z, d.attacker_X, d.attacker_Y, d.attacker_Z].every(Number.isFinite) ? Math.round(
         dist3D(
           { x: d.user_X, y: d.user_Y, z: d.user_Z },
           { x: d.attacker_X, y: d.attacker_Y, z: d.attacker_Z }
         )
-      );
+      ) : null;
 
       // Rule 8: traded (teammate killed killer within death.tick < k.tick <= death.tick + 256)
-      const traded = allLiveDeaths.some(
+      const trade = allLiveDeaths.find(
         (k) =>
-          k.tick > d.tick &&
+          k.tick > d.tick && k.tick < end &&
           k.tick <= d.tick + 4 * TICK_RATE &&
           String(k.user_steamid) === killerId &&
           k.attacker_steamid &&
@@ -509,83 +526,38 @@ function parseDemoReceipts(demoPath) {
           Number(k.attacker_team_num) === victimTeam
       );
 
-      // Rule 5: Final contiguous burst within [death.tick - 160, death.tick]
-      const recentShots = pFires.filter((s) => s.tick >= d.tick - 160 && s.tick <= d.tick);
-      const finalBurst = [];
-      if (recentShots.length > 0) {
-        const latest = recentShots[recentShots.length - 1];
-        finalBurst.push(latest);
-        let prevTick = latest.tick;
-        for (let i = recentShots.length - 2; i >= 0; i--) {
-          const cur = recentShots[i];
-          if (cur.weapon === latest.weapon && prevTick - cur.tick <= 16) {
-            finalBurst.push(cur);
-            prevTick = cur.tick;
-          } else {
-            break;
-          }
-        }
-        finalBurst.reverse();
-      }
-
-      // Rule 7: Exact 4 death flags (no others)
+      const burst = finalBurst(pFires, d.tick, start);
+      const recent = (activity.get(playerId) || []).filter(e => e.tick >= start && e.tick <= d.tick);
+      const equips = recent.filter(e => e.type === "item_equip");
+      const equipment = equipmentAtDeath(holding, equips, burst, d.tick);
+      const reload = recent.findLast(e => e.type === "weapon_reload");
+      const plant = recent.findLast(e => e.type.startsWith("bomb_"));
+      const planting = plant?.type === "bomb_beginplant" && d.tick - plant.tick <= 4 * TICK_RATE
+        && /c4/i.test(holding);
       const flags = [];
-      const displayedBurst = finalBurst.slice(-6);
-      const firstThreeReceipt = displayedBurst.slice(0, 3);
-      const lastThreeBurst = finalBurst.slice(-3);
-
-      // 1) CAUGHT_UTIL_OR_KNIFE (exclude AWP/Scout quick-switch to knife within 1.0s of firing)
-      const isKnifeHolding = /knife|bayonet|karambit|daggers|talon|stiletto|ursus|navaja|bowie|falchion|kukri/i.test(holding);
-      const recentSniperQuickSwitch =
-        isKnifeHolding &&
-        pFires.some(
-          (s) =>
-            (s.weapon === "awp" || s.weapon === "ssg08") &&
-            s.tick >= d.tick - TICK_RATE &&
-            s.tick <= d.tick
-        );
-      if (UTIL_OR_KNIFE_NAME.test(holding) && !recentSniperQuickSwitch) {
-        flags.push("CAUGHT_UTIL_OR_KNIFE");
-      }
-
-      // 2) MID_AIR_SHOT (last 3 shots of finalBurst)
-      if (lastThreeBurst.some((s) => s.is_airborne)) {
-        flags.push("MID_AIR_SHOT");
-      }
+      if (!afterRoundEnd && UTIL_OR_KNIFE_NAME.test(holding) && !equipment.switch_status &&
+          !planting && !d.user_is_defusing) flags.push("CAUGHT_UTIL_OR_KNIFE");
 
       // 3) CROSSFIRED (>= 2 distinct enemy attacker_steamids dealt gun-only damage in [death.tick - 64, death.tick])
       const enemyAttackers = new Set();
+      let priorDamage = 0;
       for (const h of pHurtsTaken) {
-        if (h.tick < d.tick - TICK_RATE) continue;
+        if (h.tick < Math.max(start, d.tick - TICK_RATE)) continue;
         if (h.tick > d.tick) break;
         const attId = String(h.attacker_steamid);
         if (!attId || attId === playerId) continue;
         const attTeam = teamAtTick.get(attId);
-        if (attTeam !== undefined && attTeam === victimTeam) continue; // skip friendly fire
+        if (![2, 3].includes(attTeam) || attTeam === victimTeam) continue; // skip friendly fire
         enemyAttackers.add(attId);
+        if (h.tick < d.tick) priorDamage += Number(h.dmg_health || 0);
       }
       if (enemyAttackers.size >= 2) {
         flags.push("CROSSFIRED");
       }
 
-      // 4) FAILED_COUNTER_STRAFE (first 3 grounded shots of stored shots array — avoids double-counting MID_AIR_SHOT)
-      if (
-        engageDistU > 350 &&
-        firstThreeReceipt.some(
-          (s) => !s.is_airborne && s.threshold_u !== null && s.speed_u > s.threshold_u + 15
-        )
-      ) {
-        flags.push("FAILED_COUNTER_STRAFE");
-      }
-
-      for (const fl of flags) {
-        flagCounts[fl]++;
-      }
-
-      // Up to last 6 shots of finalBurst (with vs_killer flag on hit)
-      const receiptShots = displayedBurst.map((s) => ({
+      const receiptShots = burst.map((s) => ({
         tick: s.tick,
-        ms_before: Math.round(((s.tick - d.tick) / TICK_RATE) * 1000),
+        ms_before: ms(s.tick - d.tick),
         weapon: s.weapon,
         speed_u: s.speed_u,
         threshold_u: s.threshold_u,
@@ -599,6 +571,12 @@ function parseDemoReceipts(demoPath) {
           : null,
       }));
 
+      const check = movementCheck(receiptShots, engageDistU, afterRoundEnd);
+      if (check === "over") flags.push("FAILED_COUNTER_STRAFE");
+      // An airborne opening is observable. A jump Scout is context only.
+      if (check === "airborne" && burst[0].weapon !== "ssg08") flags.push("MID_AIR_SHOT");
+      for (const fl of flags) flagCounts[fl]++;
+
       deathReceipts.push({
         round,
         tick: d.tick,
@@ -610,9 +588,17 @@ function parseDemoReceipts(demoPath) {
         after_round_end: afterRoundEnd,
         non_combat_cause: null,
         engage_dist_u: engageDistU,
-        traded,
+        traded: Boolean(trade),
+        trade_ms: trade ? ms(trade.tick - d.tick) : null,
+        movement_check: check,
+        equipment,
+        flashed: Number.isFinite(d.user_flash_duration) ? d.user_flash_duration > 0 : null,
+        defusing: d.user_is_defusing ?? null,
+        planting,
+        reload_ms: reload && d.tick - reload.tick <= 3 * TICK_RATE ? ms(d.tick - reload.tick) : null,
         nearest_mate_dist_u: nearestMateDistU,
         crossfire_enemies: enemyAttackers.size,
+        prior_gun_damage: priorDamage,
         flags,
         shots: receiptShots,
       });
@@ -623,6 +609,7 @@ function parseDemoReceipts(demoPath) {
       name: playerMeta.name || playerId,
       team_num: playerMeta.team_num,
       deaths_total: deathReceipts.length,
+      movement_eligible: deathReceipts.filter(d => ["over", "within", "borderline"].includes(d.movement_check)).length,
       flag_counts: flagCounts,
       deaths: deathReceipts,
     });
@@ -635,7 +622,7 @@ function parseDemoReceipts(demoPath) {
 
   return {
     payload: {
-      schema_version: 1,
+      schema_version: 2,
       map: mapName,
       tickrate: TICK_RATE,
       parsed_ms: parsedMs,
@@ -654,6 +641,7 @@ function printMatchAudit(payload) {
     BOMB_EXPLOSION: 0,
     SELF_OR_WORLD: 0,
     TEAMKILL: 0,
+    FIRE_DAMAGE: 0,
   };
   const flagTotals = {
     CAUGHT_UTIL_OR_KNIFE: 0,
@@ -684,7 +672,7 @@ function printMatchAudit(payload) {
     console.log(`  ${flag.padEnd(24)} ${count}`);
   }
   console.log("Per-Player Breakdown:");
-  console.log("  PLAYER                   | DTH | NC | UTIL | AIR | XFIRE | CSTRAFE");
+  console.log("  PLAYER                   | DTH | NC | UTIL | AIR | MULTI | OPENING");
   for (const p of payload.players) {
     const nc = p.deaths.filter((d) => d.non_combat_cause !== null).length;
     console.log(
@@ -710,7 +698,7 @@ function printRawDeathDebug(player, matchStartTick, rawDeaths) {
 
 function printPlayerReport(player, mapName) {
   console.log(`\n=== DEATH RECEIPTS: ${player.name} (${player.steamid}) | ${mapName} | ${player.deaths_total} deaths ===`);
-  console.log("Flag Summary:");
+  console.log("Movement flags: " + player.flag_counts.FAILED_COUNTER_STRAFE + " / " + player.movement_eligible + " eligible openings");
   for (const [flag, count] of Object.entries(player.flag_counts)) {
     console.log(`  ${flag.padEnd(24)} ${count} / ${player.deaths_total}`);
   }
@@ -725,6 +713,7 @@ function printPlayerReport(player, mapName) {
     console.log(
       `\nR${String(d.round).padStart(2, "0")} | tick ${d.tick} | ${d.place} | Killed by ${d.killer_name} (${d.killer_weapon}${hsStr})${postStr}`
     );
+    console.log("  Opening check: " + d.movement_check + (d.traded ? " | Trade: " + d.trade_ms + " ms" : ""));
     console.log(
       `  Holding: ${d.holding} | Dist: ${distStr} | Traded: ${d.traded ? "YES" : "NO"} | Nearest mate: ${mateStr}${ncStr}`
     );
@@ -740,17 +729,17 @@ function printPlayerReport(player, mapName) {
       continue;
     }
 
-    console.log("  Receipt (final burst, up to last 6 shots):");
+    console.log("  Receipt (final burst, opening shot only assessed):");
     console.log("    TICK     | MS_BEF | WEAPON        | SPEED   | THRESH  | POSTURE | OUTCOME");
-    for (const s of d.shots) {
+    for (const [index, s] of d.shots.entries()) {
       const threshStr = s.threshold_u === null ? "n/a" : `${s.threshold_u}u/s`;
       const overFlag =
-        s.threshold_u !== null && s.speed_u > s.threshold_u + 15 ? "!" : " ";
+        index === 0 && d.movement_check === "over" ? "!" : " ";
       const outcome = s.hit
         ? `HIT ${s.hit.hitgroup} (${s.hit.dmg_health} dmg)${s.hit.vs_killer ? "" : " (other)"}`
         : "MISS";
       console.log(
-        `    ${String(s.tick).padStart(8)} | ${String(s.ms_before + "ms").padStart(6)} | ${s.weapon.padEnd(13)} | ${String(s.speed_u + "u/s").padStart(6)}${overFlag} | ${threshStr.padEnd(7)} | ${s.posture.padEnd(7)} | ${outcome}`
+        `    ${String(s.tick).padStart(8)} | ${String(s.ms_before + "ms").padStart(6)} | ${s.weapon.padEnd(13)} | ${String(s.speed_u == null ? "n/a" : s.speed_u + "u/s").padStart(6)}${overFlag} | ${threshStr.padEnd(7)} | ${s.posture.padEnd(7)} | ${outcome}`
       );
     }
   }
@@ -840,7 +829,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+module.exports = { parseDemoReceipts };
+
+if (require.main === module) main().catch((err) => {
   console.error("Fatal error:", err);
   process.exit(1);
 });
