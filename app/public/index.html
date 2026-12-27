@@ -21,6 +21,17 @@
         no cookies, and no server-side URL fetching.
       </p>
 
+      <div id="auth-bar" class="auth-bar hidden">
+        <div class="auth-bar-text">
+          <strong id="auth-heading">Sign in required</strong>
+          <span id="auth-user-label" class="muted">Sign in with Google to upload CS2 matches.</span>
+        </div>
+        <div class="auth-bar-actions">
+          <button id="google-signin-btn" class="btn btn-google hidden" type="button">Sign in with Google</button>
+          <button id="google-signout-btn" class="btn hidden" type="button">Sign out</button>
+        </div>
+      </div>
+
       <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose or drop a CS2 demo or receipts.json file">
         <p><strong id="dropzone-title">Drop .dem.zst, .dem, or .receipts.json here</strong></p>
         <p id="dropzone-sub" class="muted">Or click to select a file from your PC</p>
@@ -32,8 +43,8 @@
         <span id="file-meta" class="muted mono"></span>
       </div>
 
-      <details class="mt-1">
-        <summary class="muted">Bearer Auth Token (required in production until browser Google Sign-In UI is wired)</summary>
+      <details id="manual-token-box" class="mt-1">
+        <summary class="muted">Advanced / CLI: Manual Firebase Bearer Token</summary>
         <div class="mt-sm">
           <input id="auth-token" class="token-input" type="password" placeholder="Paste Firebase ID token (Bearer)" autocomplete="off" />
         </div>

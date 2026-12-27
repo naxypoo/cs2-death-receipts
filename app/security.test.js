@@ -13,6 +13,7 @@ const zlib = require("node:zlib");
 const {
   CS2_DEMO_MAGIC,
   authorizeWriteRequest,
+  buildFirebaseClientConfig,
   createRateLimiter,
   decompressZstdSafe,
   fetchFirebaseCerts,
@@ -24,7 +25,13 @@ const {
 const { LocalMatchStore, FirestoreMatchStore } = require("./store");
 const { createAppServer, summarizeMatch } = require("./server");
 const { runJob } = require("./parse-worker");
-const { applyUploadMode, getUploadModeConfig } = require("./public/app");
+const {
+  applyAuthUiState,
+  applyUploadMode,
+  getAuthUiState,
+  getUploadModeConfig,
+  resolveAuthToken,
+} = require("./public/app");
 const { formatFlagLabel, formatPlayerSub } = require("./public/viewer");
 
 function deferred() {
@@ -130,6 +137,8 @@ async function startTempServer(options = {}) {
     tempRoot,
     firestoreProjectId: "",
     firebaseProjectId: "",
+    firebaseWebApiKey: "",
+    firebaseAuthDomain: "",
     allowEphemeralStore: true,
     ...options,
   });
@@ -1354,4 +1363,205 @@ test("LocalMatchStore never deletes unrelated JSON files, FirestoreMatchStore gu
   } finally {
     await srv.close();
   }
+});
+
+// ===========================================================================
+// 9. Browser Google Sign-In (Firebase Client Config, Scoped CSP/COOP, UI State)
+// ===========================================================================
+
+test("buildFirebaseClientConfig validates hostnames/semver and blocks CSP or CDN path injection", () => {
+  assert.equal(buildFirebaseClientConfig({ firebaseProjectId: "my-proj", firebaseWebApiKey: "" }), null);
+
+  const def = buildFirebaseClientConfig({
+    firebaseProjectId: "cs2-receipts-prod",
+    firebaseWebApiKey: "AIzaSyPublicWebKey123",
+  });
+  assert.deepEqual(def, {
+    apiKey: "AIzaSyPublicWebKey123",
+    authDomain: "cs2-receipts-prod.firebaseapp.com",
+    projectId: "cs2-receipts-prod",
+    sdkVersion: "13.5.1",
+  });
+
+  const custom = buildFirebaseClientConfig({
+    firebaseProjectId: "cs2-receipts-prod",
+    firebaseWebApiKey: "AIzaSyPublicWebKey123",
+    firebaseAuthDomain: "auth.jonnyhwang.com",
+    firebaseJsSdkVersion: "13.6.0",
+  });
+  assert.equal(custom.authDomain, "auth.jonnyhwang.com");
+  assert.equal(custom.sdkVersion, "13.6.0");
+
+  assert.throws(
+    () => buildFirebaseClientConfig({ firebaseProjectId: "", firebaseWebApiKey: "AIzaKey" }),
+    /FIREBASE_PROJECT_ID is required/
+  );
+  for (const badHost of [
+    "evil.com; script-src 'unsafe-inline'",
+    "https://auth.example.com",
+    "bad host.com",
+    "localhost",
+    "evil.com/path",
+  ]) {
+    assert.throws(
+      () =>
+        buildFirebaseClientConfig({
+          firebaseProjectId: "p",
+          firebaseWebApiKey: "AIzaKey",
+          firebaseAuthDomain: badHost,
+        }),
+      /FIREBASE_AUTH_DOMAIN/
+    );
+  }
+  assert.throws(
+    () =>
+      buildFirebaseClientConfig({
+        firebaseProjectId: "p",
+        firebaseWebApiKey: "AIzaKey",
+        firebaseJsSdkVersion: "13.5.1/../../evil",
+      }),
+    /FIREBASE_JS_SDK_VERSION/
+  );
+});
+
+test("GET /api/auth-config and scoped CSP/COOP enable Google Sign-In on / while keeping /m/<uuid> strict", async () => {
+  // 1. Local-dev mode keeps strict CSP/COOP even on /
+  const localSrv = await startTempServer({ allowUnauthenticatedUploads: true });
+  try {
+    const cfg = await (await fetch(`${localSrv.baseUrl}/api/auth-config`)).json();
+    assert.equal(cfg.authMode, "local-dev");
+    assert.equal(cfg.googleSignInEnabled, false);
+    assert.equal(cfg.firebase, null);
+
+    const homeRes = await fetch(`${localSrv.baseUrl}/`);
+    assert.equal(homeRes.headers.get("cross-origin-opener-policy"), "same-origin");
+    assert.match(homeRes.headers.get("content-security-policy"), /script-src 'self';/);
+  } finally {
+    await localSrv.close();
+  }
+
+  // 2. Production mode with FIREBASE_WEB_API_KEY scopes popup CSP/COOP strictly to GET /
+  const prodSrv = await startTempServer({
+    nodeEnv: "production",
+    firebaseProjectId: "cs2-receipts-demo",
+    firebaseWebApiKey: "AIzaSyPublicClientKey",
+    allowedEmails: ["secret-owner@example.com"],
+    verifyToken: async () => ({ sub: "u1", email: "secret-owner@example.com", email_verified: true }),
+  });
+  try {
+    const cfgRes = await fetch(`${prodSrv.baseUrl}/api/auth-config`);
+    assert.equal(cfgRes.status, 200);
+    assert.equal(cfgRes.headers.get("cache-control"), "no-store");
+    assert.equal(cfgRes.headers.get("cross-origin-opener-policy"), "same-origin");
+    const cfg = await cfgRes.json();
+    assert.equal(cfg.authMode, "firebase");
+    assert.equal(cfg.googleSignInEnabled, true);
+    assert.deepEqual(cfg.firebase, {
+      apiKey: "AIzaSyPublicClientKey",
+      authDomain: "cs2-receipts-demo.firebaseapp.com",
+      projectId: "cs2-receipts-demo",
+      sdkVersion: "13.5.1",
+    });
+    assert.equal(JSON.stringify(cfg).includes("secret-owner@example.com"), false, "never leak allowedEmails");
+
+    // GET / gets same-origin-allow-popups + Google/Firebase CSP without unsafe-inline
+    const homeRes = await fetch(`${prodSrv.baseUrl}/`);
+    assert.equal(homeRes.status, 200);
+    assert.equal(homeRes.headers.get("cache-control"), "no-store");
+    assert.equal(homeRes.headers.get("cross-origin-opener-policy"), "same-origin-allow-popups");
+    const homeCsp = homeRes.headers.get("content-security-policy");
+    assert.match(homeCsp, /script-src 'self' https:\/\/www\.gstatic\.com https:\/\/apis\.google\.com/);
+    assert.equal(homeCsp.includes("unsafe-inline"), false);
+    assert.match(homeCsp, /connect-src [^;]*https:\/\/identitytoolkit\.googleapis\.com/);
+    assert.match(homeCsp, /frame-src [^;]*https:\/\/cs2-receipts-demo\.firebaseapp\.com/);
+    assert.match(homeCsp, /frame-src [^;]*https:\/\/accounts\.google\.com/);
+
+    // Upload a match and verify /m/<uuid> and /api/matches/<uuid> stay 100% strict
+    const up = await fetch(`${prodSrv.baseUrl}/api/upload-json`, {
+      method: "POST",
+      headers: { Authorization: "Bearer tok", "Content-Type": "application/json" },
+      body: JSON.stringify(makeSyntheticV3Match()),
+    });
+    assert.equal(up.status, 201);
+    const created = await up.json();
+
+    const viewerRes = await fetch(`${prodSrv.baseUrl}${created.shareUrl}`);
+    assert.equal(viewerRes.status, 200);
+    assert.equal(viewerRes.headers.get("cross-origin-opener-policy"), "same-origin");
+    assert.match(viewerRes.headers.get("content-security-policy"), /script-src 'self';/);
+    assert.match(viewerRes.headers.get("content-security-policy"), /connect-src 'self';/);
+    assert.equal(viewerRes.headers.get("x-robots-tag"), "noindex, nofollow");
+  } finally {
+    await prodSrv.close();
+  }
+});
+
+test("app.js Google Sign-In UI state helpers and token resolution handle all auth modes", async () => {
+  const makeEl = () => {
+    const classes = new Set();
+    return {
+      textContent: "",
+      open: false,
+      classList: {
+        toggle(name, force) {
+          if (force) classes.add(name);
+          else classes.delete(name);
+        },
+        contains(name) {
+          return classes.has(name);
+        },
+      },
+    };
+  };
+
+  // Local-dev hides auth bar and manual token
+  const els = {
+    authBar: makeEl(),
+    authHeading: makeEl(),
+    authUserLabel: makeEl(),
+    signInBtn: makeEl(),
+    signOutBtn: makeEl(),
+    manualTokenBox: makeEl(),
+  };
+  applyAuthUiState(els, getAuthUiState({ authMode: "local-dev", googleSignInEnabled: false, user: null }));
+  assert.equal(els.authBar.classList.contains("hidden"), true);
+  assert.equal(els.manualTokenBox.classList.contains("hidden"), true);
+
+  // Firebase + Google Sign-In signed out shows Google button
+  applyAuthUiState(els, getAuthUiState({ authMode: "firebase", googleSignInEnabled: true, user: null }));
+  assert.equal(els.authBar.classList.contains("hidden"), false);
+  assert.equal(els.signInBtn.classList.contains("hidden"), false);
+  assert.equal(els.signOutBtn.classList.contains("hidden"), true);
+  assert.equal(els.manualTokenBox.open, false);
+
+  // Signed in shows email + Sign out button and hides Sign in + manual token
+  applyAuthUiState(
+    els,
+    getAuthUiState({ authMode: "firebase", googleSignInEnabled: true, user: { email: "player@example.com", uid: "u1" } })
+  );
+  assert.equal(els.authUserLabel.textContent, "player@example.com");
+  assert.equal(els.signInBtn.classList.contains("hidden"), true);
+  assert.equal(els.signOutBtn.classList.contains("hidden"), false);
+  assert.equal(els.manualTokenBox.classList.contains("hidden"), true);
+
+  // Firebase without Web API key opens manual Bearer token box
+  applyAuthUiState(els, getAuthUiState({ authMode: "firebase", googleSignInEnabled: false, user: null }));
+  assert.equal(els.signInBtn.classList.contains("hidden"), true);
+  assert.equal(els.manualTokenBox.classList.contains("hidden"), false);
+  assert.equal(els.manualTokenBox.open, true);
+
+  // Token resolution prefers fresh currentUser.getIdToken() over manual fallback
+  assert.equal(await resolveAuthToken({ authMode: "local-dev", manualToken: "ignored" }), "");
+  assert.equal(
+    await resolveAuthToken({
+      authMode: "firebase",
+      currentUser: { getIdToken: async () => "fresh-google-jwt" },
+      manualToken: "stale-manual",
+    }),
+    "fresh-google-jwt"
+  );
+  assert.equal(
+    await resolveAuthToken({ authMode: "firebase", currentUser: null, manualToken: "  manual-jwt  " }),
+    "manual-jwt"
+  );
 });

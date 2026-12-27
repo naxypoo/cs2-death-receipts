@@ -13,6 +13,9 @@ const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+const SEMVER_RE = /^\d+\.\d+\.\d+$/;
+const DEFAULT_FIREBASE_JS_SDK_VERSION = "13.5.1";
 
 const MECH_FLAGS = new Set(["FAILED_COUNTER_STRAFE", "CAUGHT_UTIL_OR_KNIFE", "MID_AIR_SHOT"]);
 const ELIGIBLE_CHECKS = new Set(["over", "within", "borderline"]);
@@ -93,6 +96,46 @@ function parseJsonStrict(rawText) {
 
 function isValidMatchId(id) {
   return typeof id === "string" && UUID_V4_RE.test(id);
+}
+
+function isValidHostname(host) {
+  return typeof host === "string" && host.length > 0 && host.length <= 253 && HOSTNAME_RE.test(host);
+}
+
+function isValidSdkVersion(version) {
+  return typeof version === "string" && SEMVER_RE.test(version);
+}
+
+/**
+ * Builds validated public Firebase Web App config for browser Google Sign-In.
+ * Strictly validates authDomain and sdkVersion so untrusted values can never
+ * be interpolated into CSP headers or CDN module URLs.
+ */
+function buildFirebaseClientConfig({
+  firebaseProjectId = "",
+  firebaseWebApiKey = "",
+  firebaseAuthDomain = "",
+  firebaseJsSdkVersion = DEFAULT_FIREBASE_JS_SDK_VERSION,
+} = {}) {
+  const projectId = String(firebaseProjectId || "").trim();
+  const apiKey = String(firebaseWebApiKey || "").trim();
+  const rawAuthDomain = String(firebaseAuthDomain || "").trim();
+  const sdkVersion = String(firebaseJsSdkVersion || DEFAULT_FIREBASE_JS_SDK_VERSION).trim();
+
+  if (!apiKey) return null;
+  if (!projectId) {
+    throw new Error("FIREBASE_PROJECT_ID is required when FIREBASE_WEB_API_KEY is set.");
+  }
+
+  const authDomain = rawAuthDomain || `${projectId}.firebaseapp.com`;
+  if (!isValidHostname(authDomain)) {
+    throw new Error("FIREBASE_AUTH_DOMAIN must be a valid hostname (no scheme, path, spaces, or semicolons).");
+  }
+  if (!isValidSdkVersion(sdkVersion)) {
+    throw new Error("FIREBASE_JS_SDK_VERSION must be a semver string (e.g. 13.5.1).");
+  }
+
+  return { apiKey, authDomain, projectId, sdkVersion };
 }
 
 function hasCs2DemoMagic(buf) {
@@ -850,26 +893,40 @@ async function authorizeWriteRequest(req, config = {}) {
   }
 }
 
-function applySecurityHeaders(res, { noIndex = false } = {}) {
-  res.setHeader(
-    "Content-Security-Policy",
-    [
-      "default-src 'self'",
-      "script-src 'self'",
-      "style-src 'self'",
-      "img-src 'self' data:",
-      "connect-src 'self'",
-      "font-src 'self'",
-      "object-src 'none'",
-      "base-uri 'none'",
-      "form-action 'self'",
-      "frame-ancestors 'none'",
-    ].join("; ")
-  );
+function applySecurityHeaders(res, { noIndex = false, firebaseAuthDomain = null } = {}) {
+  const allowGooglePopup = Boolean(firebaseAuthDomain && isValidHostname(firebaseAuthDomain));
+  const csp = allowGooglePopup
+    ? [
+        "default-src 'self'",
+        "script-src 'self' https://www.gstatic.com https://apis.google.com",
+        "style-src 'self'",
+        "img-src 'self' data: https://*.googleusercontent.com https://www.gstatic.com",
+        `connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://${firebaseAuthDomain}`,
+        `frame-src 'self' https://${firebaseAuthDomain} https://accounts.google.com`,
+        "font-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ]
+    : [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self'",
+        "img-src 'self' data:",
+        "connect-src 'self'",
+        "font-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ];
+
+  res.setHeader("Content-Security-Policy", csp.join("; "));
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Opener-Policy", allowGooglePopup ? "same-origin-allow-popups" : "same-origin");
   if (noIndex) {
     res.setHeader("X-Robots-Tag", "noindex, nofollow");
   }
@@ -880,9 +937,13 @@ module.exports = {
   ZSTD_MAGIC,
   MECH_FLAGS,
   DEFAULTS,
+  DEFAULT_FIREBASE_JS_SDK_VERSION,
   createHttpError,
   hasMechanicalFlag,
   isValidMatchId,
+  isValidHostname,
+  isValidSdkVersion,
+  buildFirebaseClientConfig,
   hasCs2DemoMagic,
   hasZstdMagic,
   readFileHeader,

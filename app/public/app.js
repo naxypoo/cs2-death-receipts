@@ -36,6 +36,72 @@ function applyUploadMode(elements, demoUploadsEnabled) {
   return cfg;
 }
 
+function getAuthUiState({ authMode = "local-dev", googleSignInEnabled = false, user = null } = {}) {
+  if (authMode === "local-dev") {
+    return {
+      showAuthBar: false,
+      heading: "",
+      userLabel: "",
+      showSignIn: false,
+      showSignOut: false,
+      showManualToken: false,
+      openManualToken: false,
+    };
+  }
+  if (googleSignInEnabled) {
+    if (user) {
+      return {
+        showAuthBar: true,
+        heading: "Signed in with Google",
+        userLabel: user.email || user.displayName || user.uid || "Authenticated account",
+        showSignIn: false,
+        showSignOut: true,
+        showManualToken: false,
+        openManualToken: false,
+      };
+    }
+    return {
+      showAuthBar: true,
+      heading: "Sign in to upload",
+      userLabel: "Sign in with Google so uploads are tied to your account.",
+      showSignIn: true,
+      showSignOut: false,
+      showManualToken: true,
+      openManualToken: false,
+    };
+  }
+  return {
+    showAuthBar: true,
+    heading: "Bearer token required",
+    userLabel: "Browser Google Sign-In is not configured on this instance. Paste a Firebase ID token below.",
+    showSignIn: false,
+    showSignOut: false,
+    showManualToken: true,
+    openManualToken: true,
+  };
+}
+
+function applyAuthUiState(elements, state) {
+  if (elements.authBar) elements.authBar.classList.toggle("hidden", !state.showAuthBar);
+  if (elements.authHeading) elements.authHeading.textContent = state.heading;
+  if (elements.authUserLabel) elements.authUserLabel.textContent = state.userLabel;
+  if (elements.signInBtn) elements.signInBtn.classList.toggle("hidden", !state.showSignIn);
+  if (elements.signOutBtn) elements.signOutBtn.classList.toggle("hidden", !state.showSignOut);
+  if (elements.manualTokenBox) {
+    elements.manualTokenBox.classList.toggle("hidden", !state.showManualToken);
+    if (state.openManualToken) elements.manualTokenBox.open = true;
+  }
+  return state;
+}
+
+async function resolveAuthToken({ authMode = "local-dev", currentUser = null, manualToken = "" } = {}) {
+  if (authMode === "local-dev") return "";
+  if (currentUser && typeof currentUser.getIdToken === "function") {
+    return await currentUser.getIdToken();
+  }
+  return String(manualToken || "").trim();
+}
+
 function initUploadPage() {
   const dropzone = document.getElementById("dropzone");
   const fileInput = document.getElementById("file-input");
@@ -51,11 +117,23 @@ function initUploadPage() {
   const introCopy = document.getElementById("intro-copy");
   const dropzoneTitle = document.getElementById("dropzone-title");
   const dropzoneSub = document.getElementById("dropzone-sub");
+  const authBar = document.getElementById("auth-bar");
+  const authHeading = document.getElementById("auth-heading");
+  const authUserLabel = document.getElementById("auth-user-label");
+  const signInBtn = document.getElementById("google-signin-btn");
+  const signOutBtn = document.getElementById("google-signout-btn");
+  const manualTokenBox = document.getElementById("manual-token-box");
+
+  const authElements = { authBar, authHeading, authUserLabel, signInBtn, signOutBtn, manualTokenBox };
 
   let latestShareUrl = "";
   let inFlight = false;
   let uploadSeq = 0;
   let demoUploadsEnabled = true;
+  let authMode = "local-dev";
+  let googleSignInEnabled = false;
+  let currentUser = null;
+  let firebaseAuthApi = null;
 
   function setStatus(msg, kind) {
     statusEl.textContent = msg;
@@ -70,21 +148,117 @@ function initUploadPage() {
     dropzone.classList.toggle("is-busy", busy);
   }
 
-  async function detectServerMode() {
+  function refreshAuthUi() {
+    applyAuthUiState(authElements, getAuthUiState({ authMode, googleSignInEnabled, user: currentUser }));
+  }
+
+  async function initFirebaseGoogleAuth(firebaseCfg) {
+    const base = `https://www.gstatic.com/firebasejs/${firebaseCfg.sdkVersion}`;
+    const [appMod, authMod] = await Promise.all([
+      import(`${base}/firebase-app.js`),
+      import(`${base}/firebase-auth.js`),
+    ]);
+    const app = appMod.initializeApp({
+      apiKey: firebaseCfg.apiKey,
+      authDomain: firebaseCfg.authDomain,
+      projectId: firebaseCfg.projectId,
+    });
+    const auth = authMod.getAuth(app);
+    const provider = new authMod.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+
+    authMod.onAuthStateChanged(auth, (user) => {
+      currentUser = user || null;
+      refreshAuthUi();
+    });
+
+    // Finish redirect sign-in if the browser previously fell back from a blocked popup
+    authMod.getRedirectResult(auth).catch((err) => {
+      if (err && err.message) {
+        setStatus(`Google sign-in failed: ${err.message}`, "error");
+      }
+    });
+
+    firebaseAuthApi = {
+      async signIn() {
+        try {
+          await authMod.signInWithPopup(auth, provider);
+        } catch (err) {
+          if (err && err.code === "auth/popup-blocked") {
+            await authMod.signInWithRedirect(auth, provider);
+            return;
+          }
+          if (err && err.code === "auth/popup-closed-by-user") {
+            setStatus("Sign-in popup closed before completing.", "error");
+            return;
+          }
+          setStatus(`Google sign-in failed: ${err?.message || "Unknown error"}`, "error");
+        }
+      },
+      async signOut() {
+        await authMod.signOut(auth);
+      },
+    };
+  }
+
+  async function detectServerConfig() {
     try {
-      const res = await fetch("/healthz");
+      const res = await fetch("/api/auth-config");
       if (!res.ok) return;
-      const health = await res.json();
-      if (health && health.demoUploadsEnabled === false) {
+      const cfg = await res.json();
+      if (cfg && cfg.demoUploadsEnabled === false) {
         demoUploadsEnabled = false;
         applyUploadMode(
           { fileInput, modeBadge, introCopy, dropzoneTitle, dropzoneSub, dropzone },
           false
         );
       }
+      authMode = cfg?.authMode || "local-dev";
+      googleSignInEnabled = Boolean(cfg?.googleSignInEnabled && cfg?.firebase);
+      refreshAuthUi();
+
+      if (googleSignInEnabled && cfg.firebase) {
+        if (signInBtn) signInBtn.disabled = true;
+        try {
+          await initFirebaseGoogleAuth(cfg.firebase);
+        } catch (err) {
+          googleSignInEnabled = false;
+          refreshAuthUi();
+          setStatus(`Could not load Google Sign-In SDK: ${err?.message || "Network error"}`, "error");
+        } finally {
+          if (signInBtn) signInBtn.disabled = false;
+        }
+      }
     } catch {
-      // ignore offline/startup healthz probe error
+      // ignore offline/startup config probe error
     }
+  }
+
+  if (signInBtn) {
+    signInBtn.addEventListener("click", async () => {
+      if (!firebaseAuthApi) return;
+      signInBtn.disabled = true;
+      try {
+        await firebaseAuthApi.signIn();
+      } finally {
+        signInBtn.disabled = false;
+      }
+    });
+  }
+
+  if (signOutBtn) {
+    signOutBtn.addEventListener("click", async () => {
+      if (!firebaseAuthApi) return;
+      signOutBtn.disabled = true;
+      try {
+        await firebaseAuthApi.signOut();
+        setStatus("Signed out.", "");
+      } catch (err) {
+        setStatus(`Sign-out failed: ${err?.message || "Unknown error"}`, "error");
+      } finally {
+        signOutBtn.disabled = false;
+      }
+    });
   }
 
   async function uploadFile(file) {
@@ -100,6 +274,28 @@ function initUploadPage() {
       return;
     }
 
+    let token = "";
+    try {
+      token = await resolveAuthToken({
+        authMode,
+        currentUser,
+        manualToken: authTokenInput ? authTokenInput.value : "",
+      });
+    } catch (err) {
+      setStatus(`Authentication token refresh failed: ${err?.message || "Please sign in again."}`, "error");
+      return;
+    }
+
+    if (authMode === "firebase" && !token) {
+      setStatus(
+        googleSignInEnabled
+          ? "Please sign in with Google first to upload matches."
+          : "Please paste a Firebase Bearer token first to upload matches.",
+        "error"
+      );
+      return;
+    }
+
     const seq = ++uploadSeq;
     setBusy(true);
     shareBox.classList.add("hidden");
@@ -111,7 +307,6 @@ function initUploadPage() {
       "Content-Type": isJson ? "application/json; charset=utf-8" : "application/octet-stream",
     };
 
-    const token = authTokenInput.value.trim();
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
@@ -201,11 +396,17 @@ function initUploadPage() {
     }
   });
 
-  detectServerMode();
+  detectServerConfig();
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { getUploadModeConfig, applyUploadMode };
+  module.exports = {
+    getUploadModeConfig,
+    applyUploadMode,
+    getAuthUiState,
+    applyAuthUiState,
+    resolveAuthToken,
+  };
 }
 
 if (typeof document !== "undefined" && document.getElementById("dropzone")) {

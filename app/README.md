@@ -39,9 +39,13 @@ RUN_LARGE_H2_TEST=1 node --test app/security.test.js
    - Cloud Run's HTTP/1.1 ingress rejects requests >32 MiB before reaching Node. Deploy with `--use-http2` and set `USE_HTTP2=1` so `app/server.js` runs cleartext HTTP/2 (`h2c`) and the Dockerfile `HEALTHCHECK` probes over `h2c`.
    - Set `UPLOAD_TIMEOUT_MS=240000` (4 min) paired with Cloud Run `--timeout=360` (6 min), leaving headroom for upload, parsing (`45s`), GCP metadata token retrieval, Firestore persistence, and temp cleanup.
    - `MAX_IN_FLIGHT_JOBS=1` protects a single container's `/tmp` (`tmpfs`) RAM by holding one combined slot from upload through cleanup and rejecting excess demo requests with `503`. Because Cloud Run autoscaling does not inherently recognize application-level job saturation, pair `MAX_IN_FLIGHT_JOBS=1` with low Cloud Run `--concurrency` (e.g., `1–4` if mostly demo uploads, or split demo parsing from static/viewer traffic) and a bounded `--max-instances` cap (e.g., `2`) on ≥4 GiB RAM.
-3. **Production env vars & operational limitations:**
+3. **Production env vars & Google Sign-In setup:**
    - `NODE_ENV=production`
-   - `FIREBASE_PROJECT_ID=<your-project-id>` and optional `ALLOWED_UPLOAD_EMAILS=you@example.com`. Note: `index.html` currently accepts a manual Firebase Bearer ID token; a browser Google Sign-In flow (and matching CSP update) is still needed before public browser uploads.
+   - `FIREBASE_PROJECT_ID=<your-project-id>` (required for write routes).
+   - `FIREBASE_WEB_API_KEY=<public-firebase-web-api-key>` (enables 1-click **Sign in with Google** in the browser via Firebase Auth modular SDK; optionally set `FIREBASE_AUTH_DOMAIN=<custom-domain>` — defaults to `<project-id>.firebaseapp.com` — and `FIREBASE_JS_SDK_VERSION`, default `13.5.1`).
+   - In Firebase Console: enable **Authentication → Sign-in method → Google**, and add your Cloud Run hostname (plus `localhost` for testing) under **Authentication → Settings → Authorized domains**.
+   - Optional `ALLOWED_UPLOAD_EMAILS=you@example.com` restricts uploads to specific verified emails; leave it unset to allow any signed-in Google account (each bounded by per-UID rate limiting).
+   - **Scoped CSP / COOP:** Only `GET /` enables `Cross-Origin-Opener-Policy: same-origin-allow-popups` and Google/Firebase auth CSP origins when `FIREBASE_WEB_API_KEY` is configured (no `'unsafe-inline'`). Shared match pages (`/m/<uuid>`) and `/api/*` always keep strict `script-src 'self'`, `connect-src 'self'`, and `Cross-Origin-Opener-Policy: same-origin`.
    - `FIRESTORE_PROJECT_ID=<your-project-id>` (required in production unless `ALLOW_EPHEMERAL_STORE=1`; configure Firestore TTL policy on `matches.expiresAt`).
    - **Rate limiting & proxy hops:** Rate limiting is **per-instance in-memory** (not shared across Cloud Run instances; use Cloud Armor / edge limits if scaling out). `getClientIp()` trusts the rightmost `TRUSTED_PROXY_HOPS` (default `1` for Cloud Run's Google Front End); increase `TRUSTED_PROXY_HOPS` only if you add another trusted reverse proxy in front of Cloud Run.
 4. **Build context ignore files:**

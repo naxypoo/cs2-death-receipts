@@ -8,8 +8,10 @@ const path = require("node:path");
 const { fork } = require("node:child_process");
 const {
   DEFAULTS,
+  DEFAULT_FIREBASE_JS_SDK_VERSION,
   applySecurityHeaders,
   authorizeWriteRequest,
+  buildFirebaseClientConfig,
   createHttpError,
   createRateLimiter,
   getClientIp,
@@ -124,13 +126,13 @@ function sendJson(
   res.end(payload);
 }
 
-async function sendStaticFile(res, fileName, contentType, { noIndex = false } = {}) {
+async function sendStaticFile(res, fileName, contentType, { noIndex = false, firebaseAuthDomain = null } = {}) {
   const fullPath = path.join(PUBLIC_DIR, fileName);
   const content = await fs.promises.readFile(fullPath);
   if (res.writableEnded || res.destroyed) return;
-  applySecurityHeaders(res, { noIndex });
+  applySecurityHeaders(res, { noIndex, firebaseAuthDomain });
   res.setHeader("Content-Type", contentType);
-  res.setHeader("Cache-Control", noIndex ? "no-store" : "public, max-age=300");
+  res.setHeader("Cache-Control", noIndex || firebaseAuthDomain ? "no-store" : "public, max-age=300");
   res.statusCode = 200;
   res.end(content);
 }
@@ -478,19 +480,37 @@ function createAppServer(options = {}) {
   const uploadTimeoutMs =
     options.uploadTimeoutMs ?? (Number(process.env.UPLOAD_TIMEOUT_MS) || DEFAULTS.uploadTimeoutMs);
 
+  const firebaseProjectId = options.firebaseProjectId ?? process.env.FIREBASE_PROJECT_ID ?? "";
+  const firebaseWebApiKey = options.firebaseWebApiKey ?? process.env.FIREBASE_WEB_API_KEY ?? "";
+  const firebaseAuthDomain = options.firebaseAuthDomain ?? process.env.FIREBASE_AUTH_DOMAIN ?? "";
+  const firebaseJsSdkVersion =
+    options.firebaseJsSdkVersion ?? process.env.FIREBASE_JS_SDK_VERSION ?? DEFAULT_FIREBASE_JS_SDK_VERSION;
+  const allowUnauthenticatedUploads =
+    options.allowUnauthenticatedUploads ?? process.env.ALLOW_UNAUTHENTICATED_UPLOADS === "1";
+  const localDevAuth = allowUnauthenticatedUploads && nodeEnv !== "production";
+
+  const firebaseClientConfig = localDevAuth
+    ? null
+    : buildFirebaseClientConfig({
+        firebaseProjectId,
+        firebaseWebApiKey,
+        firebaseAuthDomain,
+        firebaseJsSdkVersion,
+      });
+
   const config = {
     nodeEnv,
     useHttp2,
     disableDemoUploads: options.disableDemoUploads ?? process.env.DISABLE_DEMO_UPLOADS === "1",
-    firebaseProjectId: options.firebaseProjectId ?? process.env.FIREBASE_PROJECT_ID ?? "",
+    firebaseProjectId,
+    firebaseClientConfig,
     allowedEmails:
       options.allowedEmails ??
       (process.env.ALLOWED_UPLOAD_EMAILS || "")
         .split(",")
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean),
-    allowUnauthenticatedUploads:
-      options.allowUnauthenticatedUploads ?? process.env.ALLOW_UNAUTHENTICATED_UPLOADS === "1",
+    allowUnauthenticatedUploads,
     trustProxy: options.trustProxy ?? (nodeEnv === "production" || process.env.TRUST_PROXY === "1"),
     trustedProxyHops: options.trustedProxyHops ?? (Number(process.env.TRUSTED_PROXY_HOPS) || 1),
     maxUploadBytes: options.maxUploadBytes ?? (Number(process.env.MAX_UPLOAD_BYTES) || DEFAULTS.maxUploadBytes),
@@ -584,6 +604,7 @@ function createAppServer(options = {}) {
             activeUploads,
             activeParses,
             demoUploadsEnabled: !config.disableDemoUploads,
+            googleSignInEnabled: Boolean(config.firebaseClientConfig),
             protocol: config.useHttp2 ? "h2c" : "http/1.1",
             authMode: config.allowUnauthenticatedUploads && config.nodeEnv !== "production" ? "local-dev" : "firebase",
           },
@@ -591,9 +612,29 @@ function createAppServer(options = {}) {
         );
       }
 
+      if (req.method === "GET" && pathname === "/api/auth-config") {
+        const authMode =
+          config.allowUnauthenticatedUploads && config.nodeEnv !== "production" ? "local-dev" : "firebase";
+        return sendJson(
+          res,
+          200,
+          {
+            authMode,
+            demoUploadsEnabled: !config.disableDemoUploads,
+            googleSignInEnabled: Boolean(config.firebaseClientConfig),
+            firebase: config.firebaseClientConfig,
+          },
+          { req }
+        );
+      }
+
       if (req.method === "GET" && STATIC_FILES.has(pathname)) {
         const asset = STATIC_FILES.get(pathname);
-        return await sendStaticFile(res, asset.file, asset.type, { noIndex: asset.noIndex });
+        const pageAuthDomain = pathname === "/" ? config.firebaseClientConfig?.authDomain || null : null;
+        return await sendStaticFile(res, asset.file, asset.type, {
+          noIndex: asset.noIndex,
+          firebaseAuthDomain: pageAuthDomain,
+        });
       }
 
       // Shareable match viewer route: /m/<uuid>
