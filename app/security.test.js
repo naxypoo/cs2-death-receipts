@@ -1482,6 +1482,7 @@ test("GET /api/auth-config and scoped CSP/COOP enable Google Sign-In on / while 
     // GET / gets same-origin-allow-popups + strict-origin-when-cross-origin + Google/Firebase CSP without unsafe-inline
     const homeRes = await fetch(`${prodSrv.baseUrl}/`);
     assert.equal(homeRes.status, 200);
+    assert.ok((await homeRes.text()).includes('href="https://jonnyhwang.com/#tools"'));
     assert.equal(homeRes.headers.get("cache-control"), "no-store");
     assert.equal(homeRes.headers.get("cross-origin-opener-policy"), "same-origin-allow-popups");
     assert.equal(homeRes.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
@@ -1503,6 +1504,7 @@ test("GET /api/auth-config and scoped CSP/COOP enable Google Sign-In on / while 
 
     const viewerRes = await fetch(`${prodSrv.baseUrl}${created.shareUrl}`);
     assert.equal(viewerRes.status, 200);
+    assert.ok((await viewerRes.text()).includes('href="https://jonnyhwang.com/#tools"'));
     assert.equal(viewerRes.headers.get("cross-origin-opener-policy"), "same-origin");
     assert.equal(viewerRes.headers.get("referrer-policy"), "no-referrer");
     assert.match(viewerRes.headers.get("content-security-policy"), /script-src 'self';/);
