@@ -517,7 +517,9 @@ test("summarizeMatch counts unique mechanically flagged deaths and viewer format
   // Viewer formatting helpers (dependency-free)
   assert.equal(formatFlagLabel("CAUGHT_UTIL_OR_KNIFE", { holding: "C4 Explosive" }), "Caught with C4");
   assert.equal(formatFlagLabel("CAUGHT_UTIL_OR_KNIFE", { holding: "flashbang" }), "Caught with Util (Flashbang)");
-  assert.equal(formatFlagLabel("CAUGHT_UTIL_OR_KNIFE", { holding: "karambit" }), "Caught with Knife (Knife (karambit))");
+  assert.equal(formatFlagLabel("CAUGHT_UTIL_OR_KNIFE", { holding: "karambit" }), "Caught with Knife (karambit)");
+  assert.equal(formatFlagLabel("CAUGHT_UTIL_OR_KNIFE", { holding: "weapon_knife" }), "Caught with Knife");
+  assert.equal(formatFlagLabel("CAUGHT_UTIL_OR_KNIFE", { holding: "Talon Knife" }), "Caught with Knife (Talon Knife)");
 
   const v1Sub = formatPlayerSub(
     { steamid: "76561198000000001", deaths_total: 10, deaths: [{ flags: ["FAILED_COUNTER_STRAFE", "CAUGHT_UTIL_OR_KNIFE"] }, { flags: ["CROSSFIRED"] }] },

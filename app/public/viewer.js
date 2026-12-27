@@ -28,7 +28,10 @@ function fmtItem(raw) {
 function formatFlagLabel(flag, d) {
   if (flag === "CAUGHT_UTIL_OR_KNIFE") {
     const held = String(d?.holding || "");
-    if (KNIFE_RE.test(held)) return `Caught with Knife (${fmtItem(held)})`;
+    if (KNIFE_RE.test(held)) {
+      const knifeName = held.replace(/^weapon_/i, "").trim();
+      return /^knife$/i.test(knifeName) ? "Caught with Knife" : `Caught with Knife (${knifeName})`;
+    }
     if (/c4/i.test(held)) return "Caught with C4";
     return `Caught with Util (${fmtItem(held)})`;
   }
