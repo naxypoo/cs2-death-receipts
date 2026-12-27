@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test metrics.test.js"
+    "test": "node --test metrics.test.js app/security.test.js",
+    "verify": "node tests/verify-app.mjs"
   },
   "keywords": [],
   "author": "",

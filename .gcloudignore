@@ -12,3 +12,4 @@ out/
 app/security.test.js
 metrics.test.js
 mockup.html
+tests/
