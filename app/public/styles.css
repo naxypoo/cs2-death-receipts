@@ -113,6 +113,8 @@ button {
   margin-bottom: 24px;
 }
 
+.topbar-row .badge { margin-right: auto; }
+
 .topbar-main {
   display: flex;
   flex-wrap: wrap;
@@ -185,6 +187,8 @@ button {
   white-space: nowrap;
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
+
+.nav-home-short { display: none; }
 
 .nav-link:hover {
   border-color: #3a4760;
@@ -1165,6 +1169,11 @@ dialog h3 { margin: 0; }
   #timeline button { min-width: 36px; min-height: 36px; padding: 8px 9px; font-size: 12.5px; }
 }
 
+@media (max-width: 720px) {
+  .topbar-row { display: grid; grid-template-columns: 1fr auto; }
+  .topbar-row .badge { grid-area: 2 / 1 / auto / -1; }
+}
+
 @media (max-width: 600px) {
   .toolbar-actions .tool-btn { min-height: 36px; padding: 7px 11px; }
   .sequence b, .sequence time { font-size: 12px; }
@@ -1174,6 +1183,8 @@ dialog h3 { margin: 0; }
 }
 
 @media (max-width: 540px) {
+  .nav-home-full { display: none; }
+  .nav-home-short { display: inline; }
   .column b { font-size: 15px; }
   .column small { font-size: 11px; }
   .outcomes div { font-size: 12px; }
