@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>CS2 Death Receipts — Shared Match</title>
+  <link rel="stylesheet" href="/styles.css?v=2" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar-main">
+        <a class="brand" href="/">
+          <svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 0v7m0 10v7M0 12h7m10 0h7"/><circle cx="12" cy="12" r="1"/></svg>
+          <h1>CS2 Death Receipts</h1>
+        </a>
+        <nav class="nav-links" aria-label="Match actions">
+          <a href="/" class="nav-link">← Upload Match</a>
+          <a
+            href="https://github.com/naxypoo/cs2-death-receipts"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="nav-link"
+          >GitHub ↗</a>
+        </nav>
+      </div>
+
+      <div class="topbar-sub">
+        <div id="match-bar" class="match-bar">Loading shared match...</div>
+        <div class="toolbar-actions">
+          <button type="button" id="copy-share-btn" class="tool-btn">Copy share link</button>
+          <button type="button" id="download-json-btn" class="tool-btn" disabled>Download .receipts.json</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="error-box" class="viewer-banner is-error" role="alert" hidden></div>
+
+    <div id="match-content" hidden>
+      <details class="guide-card">
+        <summary>
+          <span class="guide-summary-left">
+            <span class="guide-pill">How to read</span>
+            <span class="guide-tagline">See what happened on the opening shot and what to check in the replay.</span>
+          </span>
+          <span class="guide-toggle-hint"><span class="lbl-closed">Method &amp; limits ▾</span><span class="lbl-open">Close ▴</span></span>
+        </summary>
+        <div class="guide-grid">
+          <section class="guide-col">
+            <h3>Read a receipt</h3>
+            <p>Pick a player, then a round. Orange marks a flagged death. Yellow marks a borderline opening with no movement flag. Each death counts once, even with several flags.</p>
+            <p><strong>Only the opening shot gets a movement check.</strong> Blue-gray bars show context only. Speed is in units per second (u/s), with damage below. We don't grade sprays, recoil or aim.</p>
+          </section>
+          <section class="guide-col col-filters">
+            <h3>Understand the lines</h3>
+            <p>We compare opening speed with speed over the previous tick. The solid line marks the estimated weapon threshold. The amber band adds a 15 u/s buffer up to the dashed line.</p>
+            <p>For an AK-47, both readings at or below 73 u/s are within threshold. <strong>Both must exceed 88 u/s to flag.</strong> Other eligible openings are borderline.</p>
+          </section>
+          <section class="guide-col col-limits">
+            <h3>Check the replay</h3>
+            <p>The movement count covers eligible deaths only. It doesn't measure your success across all fights.</p>
+            <p>A demo snapshot can't establish intent, line of sight or why you missed. Open <strong>Technical details</strong> for the full burst and a replay command.</p>
+          </section>
+        </div>
+        <details class="rules">
+          <summary>Which deaths count? View timing, exclusions and quick-switch rules</summary>
+          <div class="guide-grid">
+            <section class="guide-col">
+              <h3>Find the opening shot</h3>
+              <p>Start with the last shot in the <strong>2.5 seconds</strong> before death. Trace back through the same weapon's shots while gaps stay at or below <strong>250 ms</strong>.</p>
+              <p>The burst is context only if firing stopped over a second before death or every hit was on another player.</p>
+            </section>
+            <section class="guide-col">
+              <h3>Check the distance</h3>
+              <p>We check selected rifles, the AWP, Scout and Deagle when the eventual killer was <strong>over 350 units away</strong> at the opening shot.</p>
+              <p>You may have been aiming at someone else. We never substitute the distance at death.</p>
+            </section>
+            <section class="guide-col">
+              <h3>Verify the speed</h3>
+              <p>We compare the recorded opening speed with the speed calculated from horizontal travel since the previous tick.</p>
+              <p>Missing range or either grounded speed excludes the opening. The <strong>15 u/s buffer</strong> is a review rule. Actual timing uncertainty varies.</p>
+            </section>
+            <section class="guide-col">
+              <h3>Air and equipment</h3>
+              <p>Eligible airborne openings get a flag except for Scout jump shots. Utility, C4 or a knife equipped at death gets a separate flag.</p>
+              <p>Detected objective use is exempt. So is a direct switch from AWP or Scout to knife within <strong>one second</strong> of firing. Unverified switches are labeled separately.</p>
+            </section>
+            <section class="guide-col">
+              <h3>Fight context</h3>
+              <p><strong>Multiple attackers</strong> means gun damage from at least two enemies in one second. A <strong>trade</strong> means a teammate killed the killer within four seconds.</p>
+              <p>Flash, reload and plant events help explain the timing.</p>
+            </section>
+            <section class="guide-col">
+              <h3>Excluded deaths</h3>
+              <p>Post-round deaths, fire, bomb explosions, team kills, suicides and world damage remain visible in <strong>All deaths</strong>.</p>
+              <p>They receive no mechanical flags.</p>
+            </section>
+          </div>
+        </details>
+      </details>
+
+      <div class="layout">
+        <aside aria-label="Lobby">
+          <div class="rank between"><span>Lobby</span><span>Flagged deaths</span></div>
+          <div id="players"></div>
+          <select id="mobile-picker" aria-label="Select a player"></select>
+          <p class="note">A and B mark starting teams. Bars compare flagged deaths across this lobby.</p>
+          <button type="button" class="compare" id="compare">Compare lobby ↗</button>
+        </aside>
+        <main id="desk">
+          <div id="summary" class="controls"></div>
+          <div id="timeline" role="group" aria-label="Jump to a death by round"></div>
+          <div id="receipt-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+          <section id="receipt" aria-label="Selected death receipt"></section>
+          <div id="list-header" class="between"></div>
+          <div id="entries" aria-label="Rounds"></div>
+        </main>
+      </div>
+
+      <dialog id="comparison" aria-labelledby="compare-heading">
+        <div class="between">
+          <h3 id="compare-heading">Lobby comparison</h3>
+          <form method="dialog"><button class="tool-btn">Close</button></form>
+        </div>
+        <p class="fine">Flagged deaths count once. Movement shows flags out of eligible openings, including borderline openings in the denominator. Multiple attackers is context only.</p>
+        <div id="compare-table" class="table-scroll"></div>
+      </dialog>
+    </div>
+
+    <footer class="viewer-footer between">
+      <span id="source">Shared match receipt · Stored with 30-day TTL</span>
+      <span><a href="/">Upload another match</a> · <a href="https://github.com/naxypoo/cs2-death-receipts" target="_blank" rel="noopener noreferrer">Parser &amp; CLI ↗</a></span>
+    </footer>
+  </div>
+
+  <div id="copy-toast" class="copy-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+  <script src="/viewer.js?v=2" defer></script>
+</body>
+</html>
