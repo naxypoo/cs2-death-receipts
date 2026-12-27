@@ -15,8 +15,8 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const DEFAULTS = {
-  maxUploadBytes: 200 * 1024 * 1024, // 200 MB compressed .dem.zst or raw .dem
-  maxDecompressedBytes: 650 * 1024 * 1024, // 650 MB hard cap against zstd bombs in Cloud Run tmpfs
+  maxUploadBytes: 750 * 1024 * 1024, // 750 MB (covers long OT raw .dem and .dem.zst)
+  maxDecompressedBytes: 1200 * 1024 * 1024, // 1200 MB hard cap against zstd bombs in Cloud Run tmpfs
   maxJsonBytes: 512 * 1024, // 512 KB for pre-parsed receipts.json
   maxPlayers: 20,
   maxDeathsPerPlayer: 200,

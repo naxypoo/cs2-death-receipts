@@ -259,7 +259,7 @@ function createAppServer(options = {}) {
     maxDecompressedBytes:
       options.maxDecompressedBytes ?? (Number(process.env.MAX_DECOMPRESSED_BYTES) || DEFAULTS.maxDecompressedBytes),
     maxJsonBytes: options.maxJsonBytes ?? (Number(process.env.MAX_JSON_BYTES) || DEFAULTS.maxJsonBytes),
-    parseTimeoutMs: options.parseTimeoutMs ?? (Number(process.env.PARSE_TIMEOUT_MS) || 25_000),
+    parseTimeoutMs: options.parseTimeoutMs ?? (Number(process.env.PARSE_TIMEOUT_MS) || 45_000),
     maxConcurrentParses: options.maxConcurrentParses ?? (Number(process.env.MAX_CONCURRENT_PARSES) || 1),
     workerPath: options.workerPath ?? WORKER_PATH,
     verifyToken: options.verifyToken,
