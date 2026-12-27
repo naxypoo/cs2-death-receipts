@@ -1,0 +1,657 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const zlib = require("node:zlib");
+const { Transform } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
+const { movementCheck } = require("../metrics");
+
+// Source 2 CS2 demo header ("PBDEMS2\0") and Zstandard frame magic
+const CS2_DEMO_MAGIC = Buffer.from([0x50, 0x42, 0x44, 0x45, 0x4d, 0x53, 0x32, 0x00]);
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const DEFAULTS = {
+  maxUploadBytes: 200 * 1024 * 1024, // 200 MB compressed .dem.zst or raw .dem
+  maxDecompressedBytes: 650 * 1024 * 1024, // 650 MB hard cap against zstd bombs in Cloud Run tmpfs
+  maxJsonBytes: 512 * 1024, // 512 KB for pre-parsed receipts.json
+  maxPlayers: 20,
+  maxDeathsPerPlayer: 200,
+  maxTotalDeaths: 1200,
+  maxShotsPerDeath: 64,
+};
+
+function createHttpError(status, code, message) {
+  const err = new Error(message);
+  err.status = status;
+  err.code = code;
+  return err;
+}
+
+function isPlainObject(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+function hasForbiddenKeys(rawText) {
+  // Fast pre-check before JSON.parse plus structural walk below
+  return /"(?:__proto__|constructor|prototype)"\s*:/.test(rawText);
+}
+
+function hasForbiddenKeysDeep(value, depth = 0) {
+  if (depth > 20) return true;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (hasForbiddenKeysDeep(item, depth + 1)) return true;
+    }
+    return false;
+  }
+  if (value && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (FORBIDDEN_KEYS.has(key)) return true;
+      if (hasForbiddenKeysDeep(value[key], depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+function isValidMatchId(id) {
+  return typeof id === "string" && UUID_V4_RE.test(id);
+}
+
+function hasCs2DemoMagic(buf) {
+  return Buffer.isBuffer(buf) && buf.length >= CS2_DEMO_MAGIC.length && buf.subarray(0, 8).equals(CS2_DEMO_MAGIC);
+}
+
+function hasZstdMagic(buf) {
+  return Buffer.isBuffer(buf) && buf.length >= ZSTD_MAGIC.length && buf.subarray(0, 4).equals(ZSTD_MAGIC);
+}
+
+async function readFileHeader(filePath, byteCount = 8) {
+  const handle = await fs.promises.open(filePath, "r");
+  try {
+    const buf = Buffer.alloc(byteCount);
+    const { bytesRead } = await handle.read(buf, 0, byteCount, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Safely decompresses a .zst CS2 demo to outPath while enforcing:
+ *  1) Valid Zstd magic bytes on input
+ *  2) Valid CS2 Source 2 ("PBDEMS2\0") header on the first 8 decompressed bytes
+ *  3) Hard maximum decompressed byte cap to defeat zip/zstd bombs in Cloud Run tmpfs
+ * Always removes partial outPath on error.
+ */
+async function decompressZstdSafe(inputPath, outPath, options = {}) {
+  const maxBytes = options.maxDecompressedBytes ?? DEFAULTS.maxDecompressedBytes;
+  const header = await readFileHeader(inputPath, 4);
+  if (!hasZstdMagic(header)) {
+    throw createHttpError(400, "INVALID_ZSTD_HEADER", "File is not a valid Zstandard (.zst) archive.");
+  }
+
+  if (typeof zlib.createZstdDecompress !== "function") {
+    throw createHttpError(
+      500,
+      "ZSTD_STREAM_UNAVAILABLE",
+      "Streaming zstd decompression requires Node.js 22.15+ (refusing unbounded in-memory fallback)."
+    );
+  }
+
+  let totalOut = 0;
+  let checkedHeader = false;
+  let headChunks = [];
+  let headLen = 0;
+
+  const guard = new Transform({
+    transform(chunk, _enc, cb) {
+      totalOut += chunk.length;
+      if (totalOut > maxBytes) {
+        cb(
+          createHttpError(
+            413,
+            "DECOMPRESSED_LIMIT_EXCEEDED",
+            `Decompressed demo exceeded the ${Math.round(maxBytes / (1024 * 1024))} MB safety limit.`
+          )
+        );
+        return;
+      }
+
+      if (!checkedHeader) {
+        headChunks.push(chunk);
+        headLen += chunk.length;
+        if (headLen >= CS2_DEMO_MAGIC.length) {
+          const combined = Buffer.concat(headChunks, headLen);
+          headChunks = [];
+          if (!hasCs2DemoMagic(combined)) {
+            cb(
+              createHttpError(
+                400,
+                "INVALID_DEMO_MAGIC",
+                "Decompressed file does not begin with a valid CS2 Source 2 demo header (PBDEMS2)."
+              )
+            );
+            return;
+          }
+          checkedHeader = true;
+        }
+      }
+
+      cb(null, chunk);
+    },
+    flush(cb) {
+      if (!checkedHeader) {
+        const combined = Buffer.concat(headChunks, headLen);
+        if (!hasCs2DemoMagic(combined)) {
+          cb(
+            createHttpError(
+              400,
+              "INVALID_DEMO_MAGIC",
+              "Decompressed file is too small or missing CS2 Source 2 demo header (PBDEMS2)."
+            )
+          );
+          return;
+        }
+      }
+      cb();
+    },
+  });
+
+  try {
+    await pipeline(
+      fs.createReadStream(inputPath),
+      zlib.createZstdDecompress(),
+      guard,
+      fs.createWriteStream(outPath, { mode: 0o600 })
+    );
+    return { decompressedBytes: totalOut };
+  } catch (err) {
+    try {
+      await fs.promises.unlink(outPath);
+    } catch {
+      // ignore cleanup error
+    }
+    if (err && err.status) throw err;
+    throw createHttpError(400, "ZSTD_DECOMPRESS_FAILED", "Corrupt or unsupported .zst demo archive.");
+  }
+}
+
+/**
+ * Validates raw receipts.json (v1, v2, or v3) before storage.
+ * Preserves steamid strings while blocking oversized payloads, prototype pollution,
+ * implausible counts, and inconsistent v3 opening-movement claims.
+ */
+function validateReceiptsPayload(rawText, options = {}) {
+  const maxBytes = options.maxJsonBytes ?? DEFAULTS.maxJsonBytes;
+  if (typeof rawText !== "string" || rawText.length === 0) {
+    return { ok: false, status: 400, code: "EMPTY_BODY", error: "Request body is empty." };
+  }
+
+  const byteLen = Buffer.byteLength(rawText, "utf8");
+  if (byteLen > maxBytes) {
+    return {
+      ok: false,
+      status: 413,
+      code: "JSON_TOO_LARGE",
+      error: `JSON payload exceeds ${Math.round(maxBytes / 1024)} KB limit.`,
+    };
+  }
+
+  if (hasForbiddenKeys(rawText)) {
+    return {
+      ok: false,
+      status: 400,
+      code: "FORBIDDEN_KEY",
+      error: "Payload contains forbidden object prototype keys.",
+    };
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return { ok: false, status: 400, code: "INVALID_JSON", error: "Invalid JSON syntax." };
+  }
+
+  if (!isPlainObject(parsed) || hasForbiddenKeysDeep(parsed)) {
+    return { ok: false, status: 400, code: "INVALID_ROOT", error: "Root JSON value must be a clean plain object." };
+  }
+
+  if (![1, 2, 3].includes(parsed.schema_version)) {
+    return { ok: false, status: 400, code: "UNSUPPORTED_SCHEMA", error: "schema_version must be 1, 2, or 3." };
+  }
+
+  if (parsed.map !== undefined && parsed.map !== null && (typeof parsed.map !== "string" || parsed.map.length > 64)) {
+    return { ok: false, status: 400, code: "INVALID_MAP", error: "Field \"map\" must be a string up to 64 chars." };
+  }
+
+  if (
+    parsed.tickrate !== undefined &&
+    parsed.tickrate !== null &&
+    (typeof parsed.tickrate !== "number" || !Number.isFinite(parsed.tickrate) || parsed.tickrate <= 0 || parsed.tickrate > 1024)
+  ) {
+    return { ok: false, status: 400, code: "INVALID_TICKRATE", error: "Field \"tickrate\" must be 1..1024." };
+  }
+
+  if (
+    parsed.parsed_ms !== undefined &&
+    parsed.parsed_ms !== null &&
+    (typeof parsed.parsed_ms !== "number" || !Number.isFinite(parsed.parsed_ms) || parsed.parsed_ms < 0)
+  ) {
+    return { ok: false, status: 400, code: "INVALID_PARSED_MS", error: "Field \"parsed_ms\" must be non-negative." };
+  }
+
+  if (!Array.isArray(parsed.players) || parsed.players.length === 0 || parsed.players.length > DEFAULTS.maxPlayers) {
+    return {
+      ok: false,
+      status: 400,
+      code: "INVALID_PLAYERS",
+      error: `Field "players" must be an array with 1..${DEFAULTS.maxPlayers} players.`,
+    };
+  }
+
+  let totalDeaths = 0;
+  const cleanPlayers = [];
+
+  for (let i = 0; i < parsed.players.length; i++) {
+    const p = parsed.players[i];
+    if (!isPlainObject(p)) {
+      return { ok: false, status: 400, code: "INVALID_PLAYER", error: `players[${i}] must be an object.` };
+    }
+    if (typeof p.name !== "string" || p.name.trim().length === 0 || p.name.length > 120) {
+      return { ok: false, status: 400, code: "INVALID_PLAYER_NAME", error: `players[${i}].name must be 1..120 chars.` };
+    }
+    if (
+      p.steamid !== undefined &&
+      p.steamid !== null &&
+      (typeof p.steamid !== "string" || p.steamid.length > 32)
+    ) {
+      return { ok: false, status: 400, code: "INVALID_STEAMID", error: `players[${i}].steamid must be a string up to 32 chars.` };
+    }
+    if (
+      p.team_num !== undefined &&
+      p.team_num !== null &&
+      (!Number.isInteger(p.team_num) || p.team_num < 0 || p.team_num > 10)
+    ) {
+      return { ok: false, status: 400, code: "INVALID_TEAM", error: `players[${i}].team_num must be integer 0..10.` };
+    }
+    if (!Array.isArray(p.deaths) || p.deaths.length > DEFAULTS.maxDeathsPerPlayer) {
+      return { ok: false, status: 400, code: "INVALID_DEATHS", error: `players[${i}].deaths exceeds limit.` };
+    }
+    if (p.deaths_total !== undefined && p.deaths_total !== p.deaths.length) {
+      return { ok: false, status: 400, code: "DEATH_COUNT_MISMATCH", error: `players[${i}].deaths_total mismatch.` };
+    }
+
+    totalDeaths += p.deaths.length;
+    if (totalDeaths > DEFAULTS.maxTotalDeaths) {
+      return { ok: false, status: 400, code: "TOO_MANY_DEATHS", error: "Total deaths exceed plausible match limit." };
+    }
+
+    const cleanDeaths = [];
+    for (let j = 0; j < p.deaths.length; j++) {
+      const d = p.deaths[j];
+      if (!isPlainObject(d)) {
+        return { ok: false, status: 400, code: "INVALID_DEATH", error: `players[${i}].deaths[${j}] must be an object.` };
+      }
+      if (!Number.isInteger(d.round) || d.round < 0 || d.round > 500) {
+        return { ok: false, status: 400, code: "INVALID_ROUND", error: `Invalid round in players[${i}].deaths[${j}].` };
+      }
+      if (!Number.isInteger(d.tick) || d.tick < 0 || d.tick > 100000000) {
+        return { ok: false, status: 400, code: "INVALID_TICK", error: `Invalid tick in players[${i}].deaths[${j}].` };
+      }
+      if (!Array.isArray(d.flags) || d.flags.length > 16 || d.flags.some((f) => typeof f !== "string" || f.length > 48)) {
+        return { ok: false, status: 400, code: "INVALID_FLAGS", error: `Invalid flags in players[${i}].deaths[${j}].` };
+      }
+      if (!Array.isArray(d.shots) || d.shots.length > DEFAULTS.maxShotsPerDeath) {
+        return { ok: false, status: 400, code: "INVALID_SHOTS", error: `Invalid shots in players[${i}].deaths[${j}].` };
+      }
+
+      const cleanShots = [];
+      for (let k = 0; k < d.shots.length; k++) {
+        const s = d.shots[k];
+        if (!isPlainObject(s) || typeof s.weapon !== "string" || s.weapon.trim().length === 0 || s.weapon.length > 40) {
+          return { ok: false, status: 400, code: "INVALID_SHOT", error: `Invalid shot in players[${i}].deaths[${j}].shots[${k}].` };
+        }
+        if (s.speed_u !== null && (typeof s.speed_u !== "number" || !Number.isFinite(s.speed_u) || s.speed_u < 0 || s.speed_u > 10000)) {
+          return { ok: false, status: 400, code: "INVALID_SPEED", error: `Invalid speed_u in shot ${k}.` };
+        }
+        if (s.threshold_u !== undefined && s.threshold_u !== null && (typeof s.threshold_u !== "number" || !Number.isFinite(s.threshold_u) || s.threshold_u < 0 || s.threshold_u > 10000)) {
+          return { ok: false, status: 400, code: "INVALID_THRESHOLD", error: `Invalid threshold_u in shot ${k}.` };
+        }
+        let cleanHit = null;
+        if (s.hit !== undefined && s.hit !== null) {
+          if (!isPlainObject(s.hit) || typeof s.hit.dmg_health !== "number" || !Number.isFinite(s.hit.dmg_health) || s.hit.dmg_health < 0 || s.hit.dmg_health > 10000) {
+            return { ok: false, status: 400, code: "INVALID_HIT", error: `Invalid hit object in shot ${k}.` };
+          }
+          cleanHit = {
+            hitgroup: typeof s.hit.hitgroup === "string" ? s.hit.hitgroup.slice(0, 32) : "generic",
+            dmg_health: Math.round(s.hit.dmg_health),
+            vs_killer: s.hit.vs_killer === undefined ? true : Boolean(s.hit.vs_killer),
+          };
+        }
+        cleanShots.push({
+          tick: Number.isInteger(s.tick) && s.tick >= 0 ? s.tick : d.tick,
+          ms_before: Number.isFinite(s.ms_before) ? s.ms_before : 0,
+          weapon: s.weapon.slice(0, 40),
+          speed_u: s.speed_u === null ? null : Math.round(s.speed_u),
+          threshold_u: s.threshold_u == null ? null : Math.round(s.threshold_u),
+          posture: typeof s.posture === "string" ? s.posture.slice(0, 16) : "STAND",
+          hit: cleanHit,
+        });
+      }
+
+      if (parsed.schema_version === 3) {
+        const expected = d.non_combat_cause
+          ? "excluded"
+          : movementCheck(cleanShots, d.engage_dist_u, Boolean(d.after_round_end), d.adjacent_speed_u);
+        if (expected !== d.movement_check || d.flags.includes("FAILED_COUNTER_STRAFE") !== (expected === "over")) {
+          return {
+            ok: false,
+            status: 400,
+            code: "INCONSISTENT_V3_EVIDENCE",
+            error: `Opening assessment conflicts with recorded evidence in players[${i}].deaths[${j}].`,
+          };
+        }
+      }
+
+      cleanDeaths.push({
+        round: d.round,
+        tick: d.tick,
+        place: typeof d.place === "string" ? d.place.slice(0, 64) : "Unknown",
+        killer_name: typeof d.killer_name === "string" ? d.killer_name.slice(0, 120) : "Unknown",
+        killer_weapon: typeof d.killer_weapon === "string" ? d.killer_weapon.slice(0, 40) : "unknown",
+        headshot: Boolean(d.headshot),
+        holding: typeof d.holding === "string" ? d.holding.slice(0, 40) : "unknown",
+        after_round_end: Boolean(d.after_round_end),
+        non_combat_cause: typeof d.non_combat_cause === "string" ? d.non_combat_cause.slice(0, 40) : null,
+        engage_dist_u: Number.isFinite(d.engage_dist_u) ? Math.round(d.engage_dist_u) : null,
+        adjacent_speed_u: Number.isInteger(d.adjacent_speed_u) ? d.adjacent_speed_u : null,
+        traded: Boolean(d.traded),
+        trade_ms: Number.isFinite(d.trade_ms) ? Math.round(d.trade_ms) : null,
+        movement_check: typeof d.movement_check === "string" ? d.movement_check.slice(0, 32) : null,
+        equipment: isPlainObject(d.equipment)
+          ? {
+              previous_item: typeof d.equipment.previous_item === "string" ? d.equipment.previous_item.slice(0, 40) : null,
+              equipped_ms: Number.isFinite(d.equipment.equipped_ms) ? Math.round(d.equipment.equipped_ms) : null,
+              switch_status: typeof d.equipment.switch_status === "string" ? d.equipment.switch_status.slice(0, 24) : null,
+            }
+          : null,
+        nearest_mate_dist_u: Number.isFinite(d.nearest_mate_dist_u) ? Math.round(d.nearest_mate_dist_u) : null,
+        crossfire_enemies: Number.isInteger(d.crossfire_enemies) ? d.crossfire_enemies : 0,
+        prior_gun_damage: Number.isFinite(d.prior_gun_damage) ? Math.round(d.prior_gun_damage) : 0,
+        flags: d.flags.map((f) => f.slice(0, 48)),
+        shots: cleanShots,
+      });
+    }
+
+    const flagCounts = {
+      FAILED_COUNTER_STRAFE: 0,
+      CAUGHT_UTIL_OR_KNIFE: 0,
+      MID_AIR_SHOT: 0,
+      CROSSFIRED: 0,
+    };
+    for (const d of cleanDeaths) {
+      for (const fl of d.flags) {
+        if (Object.prototype.hasOwnProperty.call(flagCounts, fl)) flagCounts[fl]++;
+      }
+    }
+
+    cleanPlayers.push({
+      steamid: typeof p.steamid === "string" ? p.steamid : "",
+      name: p.name,
+      team_num: Number.isInteger(p.team_num) ? p.team_num : 0,
+      deaths_total: cleanDeaths.length,
+      movement_borderline: cleanDeaths.filter((d) => d.movement_check === "borderline").length,
+      movement_eligible: cleanDeaths.filter((d) => ["over", "within", "borderline"].includes(d.movement_check)).length,
+      flag_counts: flagCounts,
+      deaths: cleanDeaths,
+    });
+  }
+
+  return {
+    ok: true,
+    data: {
+      schema_version: parsed.schema_version,
+      map: typeof parsed.map === "string" && parsed.map.trim() ? parsed.map.trim() : "unknown",
+      tickrate: parsed.tickrate ?? 64,
+      parsed_ms: parsed.parsed_ms ?? 0,
+      players: cleanPlayers,
+    },
+  };
+}
+
+/**
+ * Bounded per-IP sliding-window rate limiter.
+ */
+function createRateLimiter({ windowMs = 15 * 60 * 1000, maxRequests = 10, maxTrackedKeys = 5000 } = {}) {
+  const hits = new Map();
+
+  return function check(key, now = Date.now()) {
+    const id = String(key || "unknown");
+    const cutoff = now - windowMs;
+    const prev = hits.get(id) || [];
+    const recent = prev.filter((ts) => ts > cutoff);
+
+    if (recent.length >= maxRequests) {
+      hits.set(id, recent);
+      const retryAfterSec = Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000));
+      return { allowed: false, remaining: 0, retryAfterSec };
+    }
+
+    recent.push(now);
+    if (hits.size >= maxTrackedKeys && !hits.has(id)) {
+      const oldestKey = hits.keys().next().value;
+      if (oldestKey !== undefined) hits.delete(oldestKey);
+    }
+    hits.set(id, recent);
+    return { allowed: true, remaining: Math.max(0, maxRequests - recent.length), retryAfterSec: 0 };
+  };
+}
+
+function getClientIp(req, trustProxy = false) {
+  if (trustProxy && typeof req.headers["x-forwarded-for"] === "string") {
+    const first = req.headers["x-forwarded-for"].split(",")[0].trim();
+    if (first) return first;
+  }
+  return req.socket?.remoteAddress || "127.0.0.1";
+}
+
+function decodeBase64UrlJson(segment) {
+  const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
+  return JSON.parse(Buffer.from(padded, "base64").toString("utf8"));
+}
+
+// Cached Google public certs for Firebase Auth ID tokens (RS256)
+let cachedCerts = null;
+let cachedCertsExpiryMs = 0;
+
+async function fetchFirebaseCerts() {
+  const now = Date.now();
+  if (cachedCerts && now < cachedCertsExpiryMs) return cachedCerts;
+  const res = await fetch(
+    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+  );
+  if (!res.ok) throw new Error(`Failed to fetch Firebase certs (${res.status})`);
+  const cc = res.headers.get("cache-control") || "";
+  const match = /max-age=(\d+)/i.exec(cc);
+  const ttlMs = match ? Number(match[1]) * 1000 : 3600 * 1000;
+  cachedCerts = await res.json();
+  cachedCertsExpiryMs = now + ttlMs;
+  return cachedCerts;
+}
+
+/**
+ * Verifies a Firebase Auth JWT ID token (RS256) using Google's x509 certs.
+ * Zero extra npm packages required.
+ */
+async function verifyFirebaseIdToken(idToken, projectId, options = {}) {
+  if (typeof idToken !== "string" || idToken.split(".").length !== 3) {
+    throw createHttpError(401, "INVALID_TOKEN", "Malformed Bearer token.");
+  }
+  const [headerB64, payloadB64, sigB64] = idToken.split(".");
+  let header;
+  let payload;
+  try {
+    header = decodeBase64UrlJson(headerB64);
+    payload = decodeBase64UrlJson(payloadB64);
+  } catch {
+    throw createHttpError(401, "INVALID_TOKEN", "Could not decode Bearer token.");
+  }
+
+  if (header.alg !== "RS256" || typeof header.kid !== "string") {
+    throw createHttpError(401, "INVALID_TOKEN_ALG", "Unsupported token signing algorithm.");
+  }
+
+  const certs = options.certs || (await fetchFirebaseCerts());
+  const certPem = certs[header.kid];
+  if (!certPem) {
+    throw createHttpError(401, "UNKNOWN_KEY_ID", "Unknown Firebase signing key.");
+  }
+
+  const verifier = crypto.createVerify("RSA-SHA256");
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+
+  const sig = Buffer.from(sigB64.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+  if (!verifier.verify(certPem, sig)) {
+    throw createHttpError(401, "BAD_SIGNATURE", "Invalid token signature.");
+  }
+
+  const nowSec = Math.floor((options.nowMs ?? Date.now()) / 1000);
+  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
+  if (payload.aud !== projectId || payload.iss !== expectedIssuer) {
+    throw createHttpError(401, "BAD_CLAIMS", "Token audience or issuer mismatch.");
+  }
+  if (!Number.isFinite(payload.exp) || payload.exp <= nowSec) {
+    throw createHttpError(401, "TOKEN_EXPIRED", "Authentication token has expired.");
+  }
+  if (!Number.isFinite(payload.iat) || payload.iat > nowSec + 300) {
+    throw createHttpError(401, "TOKEN_FUTURE", "Token issued-at timestamp is invalid.");
+  }
+  if (typeof payload.sub !== "string" || payload.sub.length === 0) {
+    throw createHttpError(401, "BAD_SUBJECT", "Token missing subject.");
+  }
+
+  return payload;
+}
+
+/**
+ * Write-route authentication guard.
+ * Fail-closed in production: refuses unauthenticated writes if NODE_ENV=production.
+ */
+async function authorizeWriteRequest(req, config = {}) {
+  const isProd = config.nodeEnv === "production";
+  const allowLocalBypass = !isProd && Boolean(config.allowUnauthenticatedUploads);
+
+  if (allowLocalBypass) {
+    return { ok: true, user: { uid: "local-dev", email: null, mode: "local-dev" } };
+  }
+
+  const authHeader = req.headers["authorization"] || "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+
+  if (!config.firebaseProjectId && typeof config.verifyToken !== "function") {
+    return {
+      ok: false,
+      status: 503,
+      code: "AUTH_NOT_CONFIGURED",
+      error: "Uploads require Firebase Auth configuration (fail-closed).",
+    };
+  }
+
+  if (!token) {
+    return {
+      ok: false,
+      status: 401,
+      code: "AUTH_REQUIRED",
+      error: "Sign in with Google to upload matches.",
+    };
+  }
+
+  try {
+    const claims =
+      typeof config.verifyToken === "function"
+        ? await config.verifyToken(token)
+        : await verifyFirebaseIdToken(token, config.firebaseProjectId);
+
+    if (Array.isArray(config.allowedEmails) && config.allowedEmails.length > 0) {
+      const email = String(claims.email || "").toLowerCase();
+      if (!claims.email_verified || !config.allowedEmails.includes(email)) {
+        return {
+          ok: false,
+          status: 403,
+          code: "EMAIL_NOT_ALLOWED",
+          error: "Your account is not authorized to upload to this instance.",
+        };
+      }
+    }
+
+    return { ok: true, user: { uid: claims.sub, email: claims.email || null, mode: "firebase" } };
+  } catch (err) {
+    return {
+      ok: false,
+      status: err.status || 401,
+      code: err.code || "AUTH_INVALID",
+      error: err.message || "Invalid authentication token.",
+    };
+  }
+}
+
+function applySecurityHeaders(res, { noIndex = false } = {}) {
+  res.setHeader(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self'",
+      "img-src 'self' data:",
+      "connect-src 'self'",
+      "font-src 'self'",
+      "object-src 'none'",
+      "base-uri 'none'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join("; ")
+  );
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  if (noIndex) {
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  }
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+module.exports = {
+  CS2_DEMO_MAGIC,
+  ZSTD_MAGIC,
+  DEFAULTS,
+  createHttpError,
+  isValidMatchId,
+  hasCs2DemoMagic,
+  hasZstdMagic,
+  readFileHeader,
+  decompressZstdSafe,
+  validateReceiptsPayload,
+  createRateLimiter,
+  getClientIp,
+  verifyFirebaseIdToken,
+  authorizeWriteRequest,
+  applySecurityHeaders,
+  escapeHtml,
+};

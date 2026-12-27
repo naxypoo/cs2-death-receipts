@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>CS2 Death Receipts — Shared Match</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <a class="brand" href="/">← CS2 Death Receipts</a>
+      <span id="match-meta" class="badge">Loading match...</span>
+    </header>
+
+    <div id="error-box" class="status is-error hidden" role="alert"></div>
+
+    <section id="match-content" class="hidden">
+      <div class="card">
+        <h1 id="match-title">Match</h1>
+        <p id="match-sub" class="muted"></p>
+        <div class="table-wrap mt-1">
+          <table>
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>SteamID64</th>
+                <th>Deaths</th>
+                <th>Moving Shots</th>
+                <th>Borderline</th>
+                <th>Util / Knife</th>
+                <th>Mid-Air</th>
+              </tr>
+            </thead>
+            <tbody id="lobby-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="receipt-head">
+          <div>
+            <h2 id="player-heading" class="mb-xs">Player</h2>
+            <p id="player-sub" class="muted mono m-0"></p>
+          </div>
+          <div class="filters" id="filter-bar">
+            <button class="btn" data-filter="flagged" type="button">Flagged Only</button>
+            <button class="btn" data-filter="borderline" type="button">Borderline</button>
+            <button class="btn" data-filter="all" type="button">All Deaths</button>
+          </div>
+        </div>
+        <div id="receipts-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/viewer.js" defer></script>
+</body>
+</html>

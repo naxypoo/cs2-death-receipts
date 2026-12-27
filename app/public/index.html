@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CS2 Death Receipts — Hardened Cloud Run Prototype</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <a class="brand" href="/">CS2 Death Receipts</a>
+      <span class="badge">Cloud Run Prototype · ToS-Safe Upload</span>
+    </header>
+
+    <section class="card">
+      <h1>Upload a CS2 Match for Shareable Death Receipts</h1>
+      <p class="muted">
+        Click <strong>Watch Demo</strong> on FACEIT (or export with local <code>cli.js</code>) and drop the
+        <code>.dem.zst</code>, <code>.dem</code>, or <code>.receipts.json</code> file below. No FACEIT scraping,
+        no cookies, and no server-side URL fetching.
+      </p>
+
+      <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose or drop a CS2 demo or receipts.json file">
+        <p><strong>Drop <code>.dem.zst</code>, <code>.dem</code>, or <code>.receipts.json</code> here</strong></p>
+        <p class="muted">Or click to select a file from your PC</p>
+        <input id="file-input" class="hidden" type="file" accept=".dem,.zst,.json" />
+      </div>
+
+      <div class="actions">
+        <button id="choose-btn" class="btn btn-primary" type="button">Select File</button>
+        <span id="file-meta" class="muted mono"></span>
+      </div>
+
+      <details class="mt-1">
+        <summary class="muted">Optional: Firebase Bearer Token (required when auth is enforced)</summary>
+        <div class="mt-sm">
+          <input id="auth-token" class="token-input" type="password" placeholder="Paste Firebase ID token (when running in authenticated mode)" autocomplete="off" />
+        </div>
+      </details>
+
+      <div id="status" class="status hidden" role="status" aria-live="polite"></div>
+      <div id="share-box" class="status is-ok hidden">
+        <strong>Shareable receipt created:</strong>
+        <div class="actions">
+          <a id="share-link" class="mono" href="#"></a>
+          <button id="copy-link-btn" class="btn" type="button">Copy Link</button>
+        </div>
+        <p id="share-meta" class="muted mt-sm m-0"></p>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>Security Controls Built In</h2>
+        <ul class="checklist">
+          <li>No URL fetching (eliminates Cloud Run SSRF / metadata token leaks).</li>
+          <li>Streaming zstd byte-cap + <code>PBDEMS2</code> magic header verification against zip bombs in <code>/tmp</code>.</li>
+          <li>Isolated child-process parser with stripped env, hard timeout, and concurrency cap.</li>
+          <li>Strict v1–v3 JSON validation, prototype-pollution blocking, and <code>textContent</code>-only rendering (zero stored XSS).</li>
+          <li>Fail-closed Firebase Auth guard in production + per-IP rate limiting + 30-day match TTL.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Two Upload Paths</h2>
+        <ul class="checklist">
+          <li><strong><code>.dem.zst</code> / <code>.dem</code>:</strong> Parsed on-demand by <code>@laihoe/demoparser2</code> in an isolated worker (use HTTP/2 on Cloud Run for files over 32 MB).</li>
+          <li><strong><code>.receipts.json</code> (≤ 512 KB):</strong> Run <code>node cli.js match.dem.zst</code> locally and upload only the tiny parsed JSON for instant share links.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
