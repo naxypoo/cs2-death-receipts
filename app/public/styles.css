@@ -100,6 +100,11 @@ h2 {
   background: var(--accent-soft);
 }
 
+.dropzone.is-busy {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

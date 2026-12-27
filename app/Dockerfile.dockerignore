@@ -1,0 +1,9 @@
+.git
+node_modules
+out
+*.dem
+*.dem.zst
+*.log
+app/security.test.js
+metrics.test.js
+mockup.html

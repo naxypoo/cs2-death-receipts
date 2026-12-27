@@ -1,9 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const {
   DEFAULTS,
   decompressZstdSafe,
@@ -15,9 +13,13 @@ const {
 /**
  * Isolated child-process worker so malformed or hostile .dem/.dem.zst files
  * cannot crash, leak secrets from, or stall the main HTTP server process.
+ *
+ * All temporary files live inside the parent-owned `jobDir`, so even if the
+ * parent sends SIGKILL on timeout or native code crashes, the parent removes
+ * the entire `jobDir` cleanly without leaking Cloud Run tmpfs RAM.
  */
 async function runJob(job) {
-  const { inputPath, maxDecompressedBytes = DEFAULTS.maxDecompressedBytes } = job;
+  const { inputPath, jobDir, maxDecompressedBytes = DEFAULTS.maxDecompressedBytes } = job;
   let tempDemPath = null;
 
   try {
@@ -25,8 +27,10 @@ async function runJob(job) {
     let targetDemPath = inputPath;
 
     if (hasZstdMagic(head)) {
-      tempDemPath = path.join(os.tmpdir(), `cdr-decompressed-${crypto.randomUUID()}.dem`);
+      tempDemPath = path.join(jobDir, "decompressed.dem");
       await decompressZstdSafe(inputPath, tempDemPath, { maxDecompressedBytes });
+      // Free compressed upload immediately so Cloud Run tmpfs does not hold both copies during parse
+      await fs.promises.unlink(inputPath).catch(() => {});
       targetDemPath = tempDemPath;
     } else if (!hasCs2DemoMagic(head)) {
       return {
@@ -50,11 +54,7 @@ async function runJob(job) {
     };
   } finally {
     if (tempDemPath) {
-      try {
-        await fs.promises.unlink(tempDemPath);
-      } catch {
-        // ignore cleanup error
-      }
+      await fs.promises.unlink(tempDemPath).catch(() => {});
     }
   }
 }

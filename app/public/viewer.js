@@ -31,6 +31,7 @@
   function fmtItem(raw) {
     const key = String(raw || "unknown").replace(/^weapon_/, "").toLowerCase();
     if (ITEM_LABELS[key]) return ITEM_LABELS[key];
+    if (/c4/i.test(key)) return "C4";
     if (KNIFE_RE.test(key)) return key === "knife" ? "Knife" : `Knife (${key})`;
     return key;
   }
@@ -39,7 +40,7 @@
     if (flag === "CAUGHT_UTIL_OR_KNIFE") {
       const held = String(d.holding || "");
       if (KNIFE_RE.test(held)) return `Caught with Knife (${fmtItem(held)})`;
-      if (held.toLowerCase() === "c4") return "Caught with C4";
+      if (/c4/i.test(held)) return "Caught with C4";
       return `Caught with Util (${fmtItem(held)})`;
     }
     if (flag === "FAILED_COUNTER_STRAFE") return "Shot While Moving";
@@ -154,6 +155,12 @@
       if (d.engage_dist_u != null) pills.appendChild(el("span", "pill pill-neutral", `range: ${d.engage_dist_u}u`));
       if (d.adjacent_speed_u != null) pills.appendChild(el("span", "pill pill-neutral", `adj speed: ${d.adjacent_speed_u} u/s`));
       if (d.traded) pills.appendChild(el("span", "pill pill-within", `traded (${d.trade_ms ?? "?"}ms)`));
+      if (d.flashed === true) pills.appendChild(el("span", "pill pill-neutral", "flashed"));
+      if (d.planting === true) pills.appendChild(el("span", "pill pill-neutral", "planting"));
+      if (d.defusing === true) pills.appendChild(el("span", "pill pill-neutral", "defusing"));
+      if (d.reload_ms != null) pills.appendChild(el("span", "pill pill-neutral", `reloaded ${d.reload_ms}ms ago`));
+      if (d.after_round_end) pills.appendChild(el("span", "pill pill-neutral", "post-round"));
+      if (d.non_combat_cause) pills.appendChild(el("span", "pill pill-neutral", `non-combat: ${d.non_combat_cause}`));
       for (const flag of d.flags || []) {
         pills.appendChild(el("span", `pill ${MECH_FLAGS.has(flag) ? "pill-over" : "pill-neutral"}`, formatFlagLabel(flag, d)));
       }

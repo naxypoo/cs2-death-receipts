@@ -13,6 +13,8 @@
   const copyLinkBtn = document.getElementById("copy-link-btn");
 
   let latestShareUrl = "";
+  let inFlight = false;
+  let uploadSeq = 0;
 
   function setStatus(msg, kind) {
     statusEl.textContent = msg;
@@ -20,9 +22,24 @@
     statusEl.classList.remove("hidden");
   }
 
+  function setBusy(busy) {
+    inFlight = busy;
+    chooseBtn.disabled = busy;
+    dropzone.setAttribute("aria-disabled", busy ? "true" : "false");
+    dropzone.classList.toggle("is-busy", busy);
+  }
+
   async function uploadFile(file) {
     if (!file) return;
+    if (inFlight) {
+      setStatus("An upload is already in progress. Please wait for it to finish.", "error");
+      return;
+    }
+
+    const seq = ++uploadSeq;
+    setBusy(true);
     shareBox.classList.add("hidden");
+    latestShareUrl = "";
     fileMeta.textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
 
     const isJson = /\.json$/i.test(file.name);
@@ -36,7 +53,6 @@
       headers["Authorization"] = `Bearer ${token}`;
     }
 
-    chooseBtn.disabled = true;
     setStatus(isJson ? "Validating receipts.json..." : "Uploading and parsing CS2 demo in isolated worker...", "");
 
     try {
@@ -46,7 +62,10 @@
         body: file,
       });
 
+      if (seq !== uploadSeq) return;
       const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      if (seq !== uploadSeq) return;
+
       if (!res.ok) {
         setStatus(`Upload rejected (${res.status}): ${data.error || data.code || "Unknown error"}`, "error");
         return;
@@ -56,23 +75,31 @@
       shareLink.href = data.shareUrl;
       shareLink.textContent = latestShareUrl;
       shareMeta.textContent =
-        `Map: ${data.summary.map} · ${data.summary.players} players · ${data.summary.deaths} deaths · ` +
-        `${data.summary.flagged} flagged · Expires ${new Date(data.expiresAt).toLocaleDateString()}`;
+        `File: ${file.name} · Map: ${data.summary.map} · ${data.summary.players} players · ` +
+        `${data.summary.deaths} deaths · ${data.summary.flagged} flagged · Expires ${new Date(data.expiresAt).toLocaleDateString()}`;
       shareBox.classList.remove("hidden");
       setStatus("Parsed and stored cleanly.", "ok");
     } catch (err) {
+      if (seq !== uploadSeq) return;
       setStatus(`Network error: ${err.message}`, "error");
     } finally {
-      chooseBtn.disabled = false;
+      if (seq === uploadSeq) {
+        setBusy(false);
+      }
     }
   }
 
-  chooseBtn.addEventListener("click", () => fileInput.click());
-  dropzone.addEventListener("click", () => fileInput.click());
+  function openPicker() {
+    if (inFlight) return;
+    fileInput.click();
+  }
+
+  chooseBtn.addEventListener("click", openPicker);
+  dropzone.addEventListener("click", openPicker);
   dropzone.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      fileInput.click();
+      openPicker();
     }
   });
 
@@ -84,7 +111,7 @@
 
   dropzone.addEventListener("dragover", (e) => {
     e.preventDefault();
-    dropzone.classList.add("is-dragover");
+    if (!inFlight) dropzone.classList.add("is-dragover");
   });
 
   dropzone.addEventListener("dragleave", () => {
