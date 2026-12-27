@@ -18,7 +18,7 @@ const {
  * parent sends SIGKILL on timeout or native code crashes, the parent removes
  * the entire `jobDir` cleanly without leaking Cloud Run tmpfs RAM.
  */
-async function runJob(job) {
+async function runJob(job, deps = {}) {
   const { inputPath, jobDir, maxDecompressedBytes = DEFAULTS.maxDecompressedBytes } = job;
   let tempDemPath = null;
 
@@ -42,8 +42,9 @@ async function runJob(job) {
     }
 
     // Lazy-load native demoparser2 only after file magic/size guards succeed
-    const { parseDemoReceipts } = require("../cli");
-    const { payload } = parseDemoReceipts(targetDemPath);
+    const parseDemo =
+      typeof deps.parseDemo === "function" ? deps.parseDemo : require("../cli").parseDemoReceipts;
+    const { payload } = await parseDemo(targetDemPath);
     return { ok: true, payload };
   } catch (err) {
     return {
@@ -59,11 +60,15 @@ async function runJob(job) {
   }
 }
 
-process.on("message", async (job) => {
-  const result = await runJob(job);
-  if (typeof process.send === "function") {
-    process.send(result, () => process.exit(0));
-  } else {
-    process.exit(0);
-  }
-});
+if (require.main === module) {
+  process.on("message", async (job) => {
+    const result = await runJob(job);
+    if (typeof process.send === "function") {
+      process.send(result, () => process.exit(0));
+    } else {
+      process.exit(0);
+    }
+  });
+}
+
+module.exports = { runJob };

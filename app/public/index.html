@@ -10,20 +10,20 @@
   <main class="wrap">
     <header class="topbar">
       <a class="brand" href="/">CS2 Death Receipts</a>
-      <span class="badge">Cloud Run Prototype · ToS-Safe Upload</span>
+      <span id="mode-badge" class="badge">Cloud Run Prototype · ToS-Safe Upload</span>
     </header>
 
     <section class="card">
       <h1>Upload a CS2 Match for Shareable Death Receipts</h1>
-      <p class="muted">
+      <p id="intro-copy" class="muted">
         Click <strong>Watch Demo</strong> on FACEIT (or export with local <code>cli.js</code>) and drop the
         <code>.dem.zst</code>, <code>.dem</code>, or <code>.receipts.json</code> file below. No FACEIT scraping,
         no cookies, and no server-side URL fetching.
       </p>
 
       <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose or drop a CS2 demo or receipts.json file">
-        <p><strong>Drop <code>.dem.zst</code>, <code>.dem</code>, or <code>.receipts.json</code> here</strong></p>
-        <p class="muted">Or click to select a file from your PC</p>
+        <p><strong id="dropzone-title">Drop .dem.zst, .dem, or .receipts.json here</strong></p>
+        <p id="dropzone-sub" class="muted">Or click to select a file from your PC</p>
         <input id="file-input" class="hidden" type="file" accept=".dem,.zst,.json" />
       </div>
 
@@ -56,16 +56,16 @@
         <ul class="checklist">
           <li>No URL fetching (eliminates Cloud Run SSRF / metadata token leaks).</li>
           <li>Streaming zstd byte-cap + <code>PBDEMS2</code> magic header verification against zip bombs in <code>/tmp</code>.</li>
-          <li>Isolated child-process parser with stripped env, hard timeout, and concurrency cap.</li>
+          <li>Isolated child-process parser with stripped env, hard timeout, and combined in-flight job cap.</li>
           <li>Strict v1–v3 JSON validation, prototype-pollution blocking, and <code>textContent</code>-only rendering (zero stored XSS).</li>
-          <li>Fail-closed Firebase Auth guard in production + per-IP rate limiting + 30-day match TTL.</li>
+          <li>Fail-closed Firebase Auth guard in production + per-UID/IP rate limiting + 30-day match TTL.</li>
         </ul>
       </div>
       <div class="card">
         <h2>Two Upload Paths</h2>
         <ul class="checklist">
-          <li><strong><code>.dem.zst</code> / <code>.dem</code>:</strong> Parsed on-demand by <code>@laihoe/demoparser2</code> in an isolated worker (use HTTP/2 on Cloud Run for files over 32 MB).</li>
-          <li><strong><code>.receipts.json</code> (≤ 512 KB):</strong> Run <code>node cli.js match.dem.zst</code> locally and upload only the tiny parsed JSON for instant share links.</li>
+          <li><strong><code>.dem.zst</code> / <code>.dem</code>:</strong> Parsed on-demand by <code>@laihoe/demoparser2</code> in an isolated worker (requires HTTP/2 <code>h2c</code> on Cloud Run for files over 32 MiB).</li>
+          <li><strong><code>.receipts.json</code> (≤ 512 KB):</strong> Run <code>node cli.js match.dem.zst</code> locally and upload only the tiny parsed JSON for instant share links (works in JSON-only mode).</li>
         </ul>
       </div>
     </section>

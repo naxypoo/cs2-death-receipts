@@ -1,6 +1,55 @@
 "use strict";
 
-(function () {
+const MECH_FLAGS = new Set(["FAILED_COUNTER_STRAFE", "CAUGHT_UTIL_OR_KNIFE", "MID_AIR_SHOT"]);
+const KNIFE_RE = /knife|bayonet|karambit|daggers|talon|stiletto|ursus|navaja|bowie|falchion|kukri/i;
+const ITEM_LABELS = {
+  flashbang: "Flashbang",
+  smokegrenade: "Smoke",
+  hegrenade: "HE Grenade",
+  molotov: "Molotov",
+  incgrenade: "Incendiary",
+  incendiary: "Incendiary",
+  decoy: "Decoy",
+  c4: "C4",
+};
+
+function hasMechFlag(d) {
+  return Array.isArray(d?.flags) && d.flags.some((f) => MECH_FLAGS.has(f));
+}
+
+function fmtItem(raw) {
+  const key = String(raw || "unknown").replace(/^weapon_/, "").toLowerCase();
+  if (ITEM_LABELS[key]) return ITEM_LABELS[key];
+  if (/c4/i.test(key)) return "C4";
+  if (KNIFE_RE.test(key)) return key === "knife" ? "Knife" : `Knife (${key})`;
+  return key;
+}
+
+function formatFlagLabel(flag, d) {
+  if (flag === "CAUGHT_UTIL_OR_KNIFE") {
+    const held = String(d?.holding || "");
+    if (KNIFE_RE.test(held)) return `Caught with Knife (${fmtItem(held)})`;
+    if (/c4/i.test(held)) return "Caught with C4";
+    return `Caught with Util (${fmtItem(held)})`;
+  }
+  if (flag === "FAILED_COUNTER_STRAFE") return "Shot While Moving";
+  if (flag === "MID_AIR_SHOT") return "Shot Mid-Air";
+  return flag;
+}
+
+function formatPlayerSub(p, schemaVersion) {
+  const idPrefix = p.steamid ? `SteamID64 ${p.steamid} · ` : "";
+  if (schemaVersion === 1) {
+    const flaggedCount = (Array.isArray(p.deaths) ? p.deaths : []).filter(hasMechFlag).length;
+    return `${idPrefix}${p.deaths_total} deaths · ${flaggedCount} flagged deaths (legacy v1)`;
+  }
+  return (
+    `${idPrefix}${p.deaths_total} deaths · ` +
+    `${p.flag_counts?.FAILED_COUNTER_STRAFE || 0} moving / ${p.movement_eligible || 0} eligible openings`
+  );
+}
+
+function initViewerPage() {
   const matchMeta = document.getElementById("match-meta");
   const errorBox = document.getElementById("error-box");
   const matchContent = document.getElementById("match-content");
@@ -12,51 +61,15 @@
   const filterBar = document.getElementById("filter-bar");
   const receiptsList = document.getElementById("receipts-list");
 
-  const MECH_FLAGS = new Set(["FAILED_COUNTER_STRAFE", "CAUGHT_UTIL_OR_KNIFE", "MID_AIR_SHOT"]);
-  const KNIFE_RE = /knife|bayonet|karambit|daggers|talon|stiletto|ursus|navaja|bowie|falchion|kukri/i;
-  const ITEM_LABELS = {
-    flashbang: "Flashbang",
-    smokegrenade: "Smoke",
-    hegrenade: "HE Grenade",
-    molotov: "Molotov",
-    incgrenade: "Incendiary",
-    incendiary: "Incendiary",
-    decoy: "Decoy",
-    c4: "C4",
-  };
   let matchData = null;
   let selectedIdx = 0;
   let filterMode = "flagged";
-
-  function fmtItem(raw) {
-    const key = String(raw || "unknown").replace(/^weapon_/, "").toLowerCase();
-    if (ITEM_LABELS[key]) return ITEM_LABELS[key];
-    if (/c4/i.test(key)) return "C4";
-    if (KNIFE_RE.test(key)) return key === "knife" ? "Knife" : `Knife (${key})`;
-    return key;
-  }
-
-  function formatFlagLabel(flag, d) {
-    if (flag === "CAUGHT_UTIL_OR_KNIFE") {
-      const held = String(d.holding || "");
-      if (KNIFE_RE.test(held)) return `Caught with Knife (${fmtItem(held)})`;
-      if (/c4/i.test(held)) return "Caught with C4";
-      return `Caught with Util (${fmtItem(held)})`;
-    }
-    if (flag === "FAILED_COUNTER_STRAFE") return "Shot While Moving";
-    if (flag === "MID_AIR_SHOT") return "Shot Mid-Air";
-    return flag;
-  }
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined) node.textContent = String(text);
     return node;
-  }
-
-  function hasMechFlag(d) {
-    return Array.isArray(d.flags) && d.flags.some((f) => MECH_FLAGS.has(f));
   }
 
   function renderLobby() {
@@ -79,7 +92,7 @@
       tr.appendChild(el("td", "mono muted", p.steamid || "—"));
       tr.appendChild(el("td", "mono", p.deaths_total));
       tr.appendChild(el("td", "mono", p.flag_counts?.FAILED_COUNTER_STRAFE || 0));
-      tr.appendChild(el("td", "mono", p.movement_borderline || 0));
+      tr.appendChild(el("td", "mono", matchData.schema_version === 1 ? "—" : p.movement_borderline || 0));
       tr.appendChild(el("td", "mono", p.flag_counts?.CAUGHT_UTIL_OR_KNIFE || 0));
       tr.appendChild(el("td", "mono", p.flag_counts?.MID_AIR_SHOT || 0));
       lobbyBody.appendChild(tr);
@@ -91,9 +104,7 @@
     if (!p) return;
 
     playerHeading.textContent = p.name;
-    playerSub.textContent =
-      (p.steamid ? `SteamID64 ${p.steamid} · ` : "") +
-      `${p.deaths_total} deaths · ${p.flag_counts?.FAILED_COUNTER_STRAFE || 0} moving / ${p.movement_eligible || 0} eligible openings`;
+    playerSub.textContent = formatPlayerSub(p, matchData.schema_version);
 
     for (const btn of filterBar.querySelectorAll("button")) {
       btn.classList.toggle("btn-primary", btn.dataset.filter === filterMode);
@@ -231,4 +242,12 @@
   }
 
   init();
-})();
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { hasMechFlag, fmtItem, formatFlagLabel, formatPlayerSub };
+}
+
+if (typeof document !== "undefined" && document.getElementById("lobby-body")) {
+  initViewerPage();
+}

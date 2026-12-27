@@ -13,6 +13,7 @@ const {
   createHttpError,
   createRateLimiter,
   getClientIp,
+  hasMechanicalFlag,
   isValidMatchId,
   validateReceiptsPayload,
 } = require("./security");
@@ -28,22 +29,105 @@ const STATIC_FILES = new Map([
   ["/viewer.js", { file: "viewer.js", type: "application/javascript; charset=utf-8", noIndex: false }],
 ]);
 
-function sendJson(res, status, body, { noIndex = true, cacheControl = "no-store", extraHeaders = {}, closeConnection = false, req = null } = {}) {
-  if (res.writableEnded) return;
+function createCancellationTracker(req, res) {
+  let cancelled = Boolean(req.aborted || (!req.complete && req.destroyed) || (!res.writableEnded && res.destroyed));
+  const listeners = new Set();
+
+  const markCancelled = () => {
+    if (cancelled) return;
+    cancelled = true;
+    for (const fn of Array.from(listeners)) {
+      try {
+        fn();
+      } catch {
+        // ignore subscriber errors
+      }
+    }
+    listeners.clear();
+  };
+
+  const onAborted = () => markCancelled();
+  const onReqClose = () => {
+    if (!req.complete) markCancelled();
+  };
+  const onResClose = () => {
+    if (!res.writableEnded) markCancelled();
+  };
+
+  req.once("aborted", onAborted);
+  req.once("close", onReqClose);
+  res.once("close", onResClose);
+
+  return {
+    isCancelled() {
+      return (
+        cancelled ||
+        Boolean(req.aborted) ||
+        (!req.complete && Boolean(req.destroyed)) ||
+        (!res.writableEnded && Boolean(res.destroyed))
+      );
+    },
+    onCancel(fn) {
+      if (this.isCancelled()) {
+        fn();
+        return () => {};
+      }
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    cleanup() {
+      req.off("aborted", onAborted);
+      req.off("close", onReqClose);
+      res.off("close", onResClose);
+      listeners.clear();
+    },
+  };
+}
+
+function sendJson(
+  res,
+  status,
+  body,
+  { noIndex = true, cacheControl = "no-store", extraHeaders = {}, closeConnection = false, req = null } = {}
+) {
+  if (res.writableEnded || res.destroyed) return;
   applySecurityHeaders(res, { noIndex });
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", cacheControl);
-  if (closeConnection && (!req || req.httpVersionMajor < 2)) {
+
+  const isH2 = Boolean(req && req.httpVersionMajor >= 2);
+  const incompleteBodyRejection = Boolean(closeConnection || status === 413 || status === 408);
+
+  if (!isH2 && incompleteBodyRejection) {
     res.setHeader("Connection", "close");
   }
   for (const [k, v] of Object.entries(extraHeaders)) res.setHeader(k, v);
+
   res.statusCode = status;
-  res.end(JSON.stringify(body));
+  const payload = JSON.stringify(body);
+
+  // On HTTP/2 (Node 22.19), close only the individual stream once the response flushes via
+  // res.stream.once("finish") — never res.once("finish"), which can hang when request body is unread.
+  if (isH2 && incompleteBodyRejection && !req.complete && res.stream && !res.stream.closed) {
+    const h2Stream = res.stream;
+    h2Stream.once("finish", () => {
+      if (req.stream && !req.stream.closed && !req.stream.destroyed) {
+        try {
+          req.stream.close(http2.constants.NGHTTP2_NO_ERROR);
+        } catch {
+          // ignore already-closed stream
+        }
+      }
+    });
+  }
+
+  res.end(payload);
 }
 
 async function sendStaticFile(res, fileName, contentType, { noIndex = false } = {}) {
   const fullPath = path.join(PUBLIC_DIR, fileName);
   const content = await fs.promises.readFile(fullPath);
+  if (res.writableEnded || res.destroyed) return;
   applySecurityHeaders(res, { noIndex });
   res.setHeader("Content-Type", contentType);
   res.setHeader("Cache-Control", noIndex ? "no-store" : "public, max-age=300");
@@ -51,68 +135,108 @@ async function sendStaticFile(res, fileName, contentType, { noIndex = false } = 
   res.end(content);
 }
 
-function readUtf8BodyWithLimit(req, maxBytes) {
-  return new Promise((resolve, reject) => {
-    const contentLength = Number(req.headers["content-length"]);
-    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-      req.pause();
-      reject(createHttpError(413, "BODY_TOO_LARGE", `Body exceeds ${Math.round(maxBytes / 1024)} KB limit.`));
-      return;
-    }
+function readUtf8BodyWithLimit(req, maxBytes, { cancel, uploadTimeoutMs = DEFAULTS.uploadTimeoutMs } = {}) {
+  if (cancel?.isCancelled()) {
+    return Promise.reject(createHttpError(499, "CLIENT_ABORTED", "Upload aborted by client."));
+  }
 
+  const contentLength = Number(req.headers["content-length"]);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    req.pause();
+    const err = createHttpError(413, "BODY_TOO_LARGE", `Body exceeds ${Math.round(maxBytes / 1024)} KB limit.`);
+    err.closeConnection = true;
+    return Promise.reject(err);
+  }
+
+  return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     let settled = false;
+    let timer = null;
+    let unsubCancel = () => {};
+
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      unsubCancel();
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+    };
 
     const fail = (err) => {
       if (settled) return;
       settled = true;
+      cleanup();
       req.pause();
       reject(err);
     };
 
-    req.on("data", (chunk) => {
+    const onData = (chunk) => {
       if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
-        fail(createHttpError(413, "BODY_TOO_LARGE", `Body exceeds ${Math.round(maxBytes / 1024)} KB limit.`));
+        const err = createHttpError(413, "BODY_TOO_LARGE", `Body exceeds ${Math.round(maxBytes / 1024)} KB limit.`);
+        err.closeConnection = true;
+        fail(err);
         return;
       }
       chunks.push(chunk);
-    });
-    req.on("end", () => {
+    };
+
+    const onEnd = () => {
       if (settled) return;
       settled = true;
+      cleanup();
       resolve(Buffer.concat(chunks, total).toString("utf8"));
-    });
-    req.on("aborted", () => fail(createHttpError(499, "CLIENT_ABORTED", "Upload aborted by client.")));
-    req.on("close", () => {
-      if (!settled && !req.complete) {
-        fail(createHttpError(499, "CLIENT_ABORTED", "Upload connection closed early."));
-      }
-    });
-    req.on("error", (err) => fail(err));
+    };
+
+    const onError = (err) => fail(err);
+
+    if (Number.isFinite(uploadTimeoutMs) && uploadTimeoutMs > 0) {
+      timer = setTimeout(() => {
+        const err = createHttpError(408, "UPLOAD_TIMEOUT", "Upload timed out before completing.");
+        err.closeConnection = true;
+        fail(err);
+      }, uploadTimeoutMs);
+    }
+
+    if (cancel) {
+      unsubCancel = cancel.onCancel(() => fail(createHttpError(499, "CLIENT_ABORTED", "Upload aborted by client.")));
+    }
+
+    if (settled) return;
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
   });
 }
 
 function closeStream(ws) {
   return new Promise((resolve) => {
-    if (ws.closed || ws.destroyed) {
-      if (ws.closed) return resolve();
-      ws.once("close", resolve);
-      return;
-    }
+    if (ws.closed) return resolve();
     ws.once("close", resolve);
-    ws.destroy();
+    if (!ws.destroyed) ws.destroy();
   });
 }
 
 /**
  * Streams an uploaded demo into a parent-owned per-job temp directory.
- * Checks Content-Length before touching disk, awaits stream close on failure,
- * and cleans up the whole job directory on any upload error or client abort.
+ * Checks cancellation and Content-Length before touching disk, re-checks cancellation
+ * after mkdtemp and before attaching listeners, enforces an absolute upload deadline,
+ * and cleans up the whole job directory on any failure/cancellation/timeout.
  */
-async function streamUploadToJobDir(req, maxBytes, tempRoot = os.tmpdir()) {
+async function streamUploadToJobDir(
+  req,
+  maxBytes,
+  { tempRoot = os.tmpdir(), mkdtemp = fs.promises.mkdtemp, cancel, uploadTimeoutMs = DEFAULTS.uploadTimeoutMs } = {}
+) {
+  if (cancel?.isCancelled()) {
+    throw createHttpError(499, "CLIENT_ABORTED", "Upload aborted by client.");
+  }
+
   const contentLength = Number(req.headers["content-length"]);
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     req.pause();
@@ -125,25 +249,49 @@ async function streamUploadToJobDir(req, maxBytes, tempRoot = os.tmpdir()) {
     throw err;
   }
 
-  const jobDir = await fs.promises.mkdtemp(path.join(tempRoot, "cdr-job-"));
+  const jobDir = await mkdtemp(path.join(tempRoot, "cdr-job-"));
+  if (cancel?.isCancelled()) {
+    await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+    throw createHttpError(499, "CLIENT_ABORTED", "Upload aborted by client.");
+  }
+
   const inputPath = path.join(jobDir, "upload.bin");
 
   return new Promise((resolve, reject) => {
     const ws = fs.createWriteStream(inputPath, { mode: 0o600 });
     let total = 0;
     let settled = false;
+    let timer = null;
+    let unsubCancel = () => {};
+
+    const cleanupListeners = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      unsubCancel();
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onReqError);
+      ws.off("finish", onWsFinish);
+      ws.off("error", onWsError);
+    };
 
     const fail = async (err) => {
       if (settled) return;
       settled = true;
+      cleanupListeners();
+      // Keep a silent error listener attached while destroying so an in-flight fs.open callback
+      // cannot emit an unhandled ERR_STREAM_DESTROYED exception.
+      ws.on("error", () => {});
       req.pause();
       await closeStream(ws);
-      await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+      await fs.promises.rm(jobDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }).catch(() => {});
       reject(err);
     };
 
-    req.on("data", (chunk) => {
-      if (settled) return;
+    const onData = (chunk) => {
+      if (settled || ws.destroyed) return;
       total += chunk.length;
       if (total > maxBytes) {
         const err = createHttpError(
@@ -158,34 +306,48 @@ async function streamUploadToJobDir(req, maxBytes, tempRoot = os.tmpdir()) {
       if (!ws.write(chunk)) {
         req.pause();
         ws.once("drain", () => {
-          if (!settled) req.resume();
+          if (!settled && !ws.destroyed) req.resume();
         });
       }
-    });
+    };
 
-    req.on("end", () => {
+    const onEnd = () => {
       if (settled) return;
       if (total === 0) {
         fail(createHttpError(400, "EMPTY_UPLOAD", "Uploaded file is empty."));
         return;
       }
       ws.end();
-    });
+    };
 
-    ws.on("finish", () => {
+    const onWsFinish = () => {
       if (settled) return;
       settled = true;
+      cleanupListeners();
       resolve({ jobDir, inputPath, bytes: total });
-    });
+    };
 
-    req.on("aborted", () => fail(createHttpError(499, "CLIENT_ABORTED", "Upload aborted by client.")));
-    req.on("close", () => {
-      if (!settled && !req.complete) {
-        fail(createHttpError(499, "CLIENT_ABORTED", "Upload connection closed early."));
-      }
-    });
-    req.on("error", (err) => fail(err));
-    ws.on("error", (err) => fail(err));
+    const onReqError = (err) => fail(err);
+    const onWsError = (err) => fail(err);
+
+    if (Number.isFinite(uploadTimeoutMs) && uploadTimeoutMs > 0) {
+      timer = setTimeout(() => {
+        const err = createHttpError(408, "UPLOAD_TIMEOUT", "Upload timed out before completing.");
+        err.closeConnection = true;
+        fail(err);
+      }, uploadTimeoutMs);
+    }
+
+    if (cancel) {
+      unsubCancel = cancel.onCancel(() => fail(createHttpError(499, "CLIENT_ABORTED", "Upload aborted by client.")));
+    }
+
+    if (settled) return;
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onReqError);
+    ws.on("finish", onWsFinish);
+    ws.on("error", onWsError);
   });
 }
 
@@ -206,7 +368,7 @@ function parseInIsolatedWorker(inputPath, jobDir, { maxDecompressedBytes, timeou
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     });
 
-    // Always drain stderr (bounded) so native/CLI warnings can never fill the OS pipe and deadlock the worker
+    // Always drain stderr (bounded) so warnings never fill the OS pipe and deadlock the worker
     let stderrTail = "";
     if (child.stderr) {
       child.stderr.on("data", (chunk) => {
@@ -257,6 +419,9 @@ function parseInIsolatedWorker(inputPath, jobDir, { maxDecompressedBytes, timeou
         reject(createHttpError(504, "PARSE_TIMEOUT", "Demo parsing timed out."));
         return;
       }
+      if (stderrTail.trim()) {
+        console.error(`[parse-worker stderr]: ${stderrTail.trim()}`);
+      }
       reject(
         createHttpError(
           500,
@@ -277,22 +442,26 @@ function parseInIsolatedWorker(inputPath, jobDir, { maxDecompressedBytes, timeou
   });
 }
 
+/**
+ * Counts unique mechanically flagged deaths (matching viewer.js hasMechFlag and mockup.html),
+ * guaranteeing summary.flagged <= summary.deaths while preserving per-category flag_counts.
+ */
 function summarizeMatch(payload) {
-  const deathsTotal = payload.players.reduce((sum, p) => sum + p.deaths_total, 0);
-  const flaggedTotal = payload.players.reduce(
-    (sum, p) =>
-      sum +
-      (p.flag_counts?.FAILED_COUNTER_STRAFE || 0) +
-      (p.flag_counts?.CAUGHT_UTIL_OR_KNIFE || 0) +
-      (p.flag_counts?.MID_AIR_SHOT || 0),
-    0
-  );
+  let deathsTotal = 0;
+  let flaggedDeaths = 0;
+  for (const p of payload.players || []) {
+    const deaths = Array.isArray(p.deaths) ? p.deaths : [];
+    deathsTotal += deaths.length;
+    for (const d of deaths) {
+      if (hasMechanicalFlag(d)) flaggedDeaths++;
+    }
+  }
   return {
     map: payload.map,
     schema_version: payload.schema_version,
-    players: payload.players.length,
+    players: (payload.players || []).length,
     deaths: deathsTotal,
-    flagged: flaggedTotal,
+    flagged: flaggedDeaths,
   };
 }
 
@@ -302,9 +471,17 @@ function createAppServer(options = {}) {
   const firestoreProjectId = options.firestoreProjectId ?? process.env.FIRESTORE_PROJECT_ID ?? "";
   const allowEphemeralStore = options.allowEphemeralStore ?? process.env.ALLOW_EPHEMERAL_STORE === "1";
 
+  const maxInFlightJobs = Math.max(
+    1,
+    options.maxInFlightJobs ?? (Number(process.env.MAX_IN_FLIGHT_JOBS) || 1)
+  );
+  const uploadTimeoutMs =
+    options.uploadTimeoutMs ?? (Number(process.env.UPLOAD_TIMEOUT_MS) || DEFAULTS.uploadTimeoutMs);
+
   const config = {
     nodeEnv,
     useHttp2,
+    disableDemoUploads: options.disableDemoUploads ?? process.env.DISABLE_DEMO_UPLOADS === "1",
     firebaseProjectId: options.firebaseProjectId ?? process.env.FIREBASE_PROJECT_ID ?? "",
     allowedEmails:
       options.allowedEmails ??
@@ -320,12 +497,20 @@ function createAppServer(options = {}) {
     maxDecompressedBytes:
       options.maxDecompressedBytes ?? (Number(process.env.MAX_DECOMPRESSED_BYTES) || DEFAULTS.maxDecompressedBytes),
     maxJsonBytes: options.maxJsonBytes ?? (Number(process.env.MAX_JSON_BYTES) || DEFAULTS.maxJsonBytes),
+    uploadTimeoutMs,
     parseTimeoutMs: options.parseTimeoutMs ?? (Number(process.env.PARSE_TIMEOUT_MS) || 45_000),
-    maxConcurrentUploads: options.maxConcurrentUploads ?? (Number(process.env.MAX_CONCURRENT_UPLOADS) || 2),
-    maxConcurrentParses: options.maxConcurrentParses ?? (Number(process.env.MAX_CONCURRENT_PARSES) || 1),
+    maxInFlightJobs,
+    maxConcurrentParses:
+      maxInFlightJobs > 1
+        ? Math.max(1, options.maxConcurrentParses ?? (Number(process.env.MAX_CONCURRENT_PARSES) || 1))
+        : 1,
     tempRoot: options.tempRoot ?? process.env.TEMP_ROOT ?? os.tmpdir(),
+    mkdtemp: options.mkdtemp ?? fs.promises.mkdtemp,
     workerPath: options.workerPath ?? WORKER_PATH,
+    parseDemoWorker: options.parseDemoWorker,
     verifyToken: options.verifyToken,
+    fetchCerts: options.fetchCerts,
+    fetchImpl: options.fetchImpl,
   };
 
   let store = options.store;
@@ -361,6 +546,7 @@ function createAppServer(options = {}) {
       maxRequests: Number(process.env.READ_RATE_LIMIT_MAX) || 120,
     });
 
+  let inFlightJobs = 0;
   let activeUploads = 0;
   let activeParses = 0;
 
@@ -369,7 +555,6 @@ function createAppServer(options = {}) {
       trustProxy: config.trustProxy,
       trustedProxyHops: config.trustedProxyHops,
     });
-    // Key authenticated writes by UID first so spoofed headers cannot bypass quotas, plus IP defense-in-depth
     if (user && user.uid && user.mode === "firebase") {
       const userCheck = writeRateLimit(`uid:${user.uid}`);
       if (!userCheck.allowed) return userCheck;
@@ -378,10 +563,10 @@ function createAppServer(options = {}) {
   }
 
   const requestHandler = async (req, res) => {
+    const cancel = createCancellationTracker(req, res);
     try {
       let url;
       try {
-        // Parse against constant base so malformed Host headers never cause 500s
         url = new URL(req.url || "/", "http://localhost");
       } catch {
         return sendJson(res, 400, { code: "INVALID_URL", error: "Malformed request URL." }, { req });
@@ -394,8 +579,11 @@ function createAppServer(options = {}) {
           200,
           {
             ok: true,
+            inFlightJobs,
+            maxInFlightJobs: config.maxInFlightJobs,
             activeUploads,
             activeParses,
+            demoUploadsEnabled: !config.disableDemoUploads,
             protocol: config.useHttp2 ? "h2c" : "http/1.1",
             authMode: config.allowUnauthenticatedUploads && config.nodeEnv !== "production" ? "local-dev" : "firebase",
           },
@@ -457,6 +645,7 @@ function createAppServer(options = {}) {
       // Write route 1: Upload pre-parsed receipts.json (<= 512 KB)
       if (req.method === "POST" && pathname === "/api/upload-json") {
         const auth = await authorizeWriteRequest(req, config);
+        if (cancel.isCancelled()) return;
         if (!auth.ok) return sendJson(res, auth.status, { code: auth.code, error: auth.error }, { req });
 
         const rl = checkWriteRateLimits(req, auth.user);
@@ -469,7 +658,12 @@ function createAppServer(options = {}) {
           );
         }
 
-        const rawText = await readUtf8BodyWithLimit(req, config.maxJsonBytes);
+        const rawText = await readUtf8BodyWithLimit(req, config.maxJsonBytes, {
+          cancel,
+          uploadTimeoutMs: config.uploadTimeoutMs,
+        });
+        if (cancel.isCancelled()) return;
+
         const validation = validateReceiptsPayload(rawText, { maxJsonBytes: config.maxJsonBytes });
         if (!validation.ok) {
           return sendJson(res, validation.status, { code: validation.code, error: validation.error }, { req });
@@ -492,7 +686,20 @@ function createAppServer(options = {}) {
 
       // Write route 2: Upload raw .dem or .dem.zst (parsed in isolated worker)
       if (req.method === "POST" && pathname === "/api/upload-demo") {
+        if (config.disableDemoUploads) {
+          return sendJson(
+            res,
+            403,
+            {
+              code: "DEMO_UPLOADS_DISABLED",
+              error: "Raw demo uploads are disabled on this instance. Upload a .receipts.json exported by cli.js instead.",
+            },
+            { closeConnection: !req.complete, req }
+          );
+        }
+
         const auth = await authorizeWriteRequest(req, config);
+        if (cancel.isCancelled()) return;
         if (!auth.ok) return sendJson(res, auth.status, { code: auth.code, error: auth.error }, { req });
 
         const rl = checkWriteRateLimits(req, auth.user);
@@ -505,89 +712,131 @@ function createAppServer(options = {}) {
           );
         }
 
-        if (activeUploads >= config.maxConcurrentUploads) {
+        if (cancel.isCancelled()) return;
+        if (inFlightJobs >= config.maxInFlightJobs) {
           return sendJson(
             res,
             503,
-            { code: "UPLOADER_BUSY", error: "Too many concurrent demo uploads. Retry in a few seconds." },
-            { extraHeaders: { "Retry-After": "5" }, req }
+            { code: "PARSER_BUSY", error: "Demo processor is busy with another match. Retry in a few seconds." },
+            { extraHeaders: { "Retry-After": "5" }, closeConnection: !req.complete, req }
           );
         }
 
-        activeUploads++;
+        // Single combined admission reservation held from upload through parse, save, and cleanup.
+        // Response is sent AFTER cleanup and capacity release so clients never observe stale disk/slot state.
+        inFlightJobs++;
         let jobDir = null;
-        let uploaded = null;
+        let responseSpec = null;
         try {
-          uploaded = await streamUploadToJobDir(req, config.maxUploadBytes, config.tempRoot);
-          jobDir = uploaded.jobDir;
-        } finally {
-          activeUploads = Math.max(0, activeUploads - 1);
-        }
-
-        if (activeParses >= config.maxConcurrentParses) {
-          await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
-          return sendJson(
-            res,
-            503,
-            { code: "PARSER_BUSY", error: "Parser is busy with another match. Retry in a few seconds." },
-            { extraHeaders: { "Retry-After": "5" }, req }
-          );
-        }
-
-        activeParses++;
-        try {
-          const parsedPayload = await parseInIsolatedWorker(uploaded.inputPath, jobDir, {
-            maxDecompressedBytes: config.maxDecompressedBytes,
-            timeoutMs: config.parseTimeoutMs,
-            workerPath: config.workerPath,
-          });
-
-          const validation = validateReceiptsPayload(JSON.stringify(parsedPayload), {
-            maxJsonBytes: config.maxJsonBytes,
-          });
-          if (!validation.ok) {
-            return sendJson(res, 422, { code: validation.code, error: validation.error }, { req });
+          let uploaded = null;
+          activeUploads++;
+          try {
+            uploaded = await streamUploadToJobDir(req, config.maxUploadBytes, {
+              tempRoot: config.tempRoot,
+              mkdtemp: config.mkdtemp,
+              cancel,
+              uploadTimeoutMs: config.uploadTimeoutMs,
+            });
+            jobDir = uploaded.jobDir;
+          } finally {
+            activeUploads = Math.max(0, activeUploads - 1);
           }
 
-          const saved = await store.save(validation.data, { ownerUid: auth.user.uid, source: "demo-upload" });
-          return sendJson(
-            res,
-            201,
-            {
-              id: saved.id,
-              shareUrl: `/m/${saved.id}`,
-              createdAt: saved.createdAt,
-              expiresAt: saved.expiresAt,
-              summary: summarizeMatch(validation.data),
-            },
-            { req }
-          );
+          if (cancel.isCancelled()) return;
+
+          if (config.maxInFlightJobs > 1 && activeParses >= config.maxConcurrentParses) {
+            responseSpec = {
+              status: 503,
+              body: { code: "PARSER_BUSY", error: "Parser is busy with another match. Retry in a few seconds." },
+              opts: { extraHeaders: { "Retry-After": "5" }, req },
+            };
+          } else {
+            let parsedPayload;
+            activeParses++;
+            try {
+              if (typeof config.parseDemoWorker === "function") {
+                parsedPayload = await config.parseDemoWorker(uploaded.inputPath, jobDir, {
+                  maxDecompressedBytes: config.maxDecompressedBytes,
+                  timeoutMs: config.parseTimeoutMs,
+                });
+              } else {
+                parsedPayload = await parseInIsolatedWorker(uploaded.inputPath, jobDir, {
+                  maxDecompressedBytes: config.maxDecompressedBytes,
+                  timeoutMs: config.parseTimeoutMs,
+                  workerPath: config.workerPath,
+                });
+              }
+            } finally {
+              activeParses = Math.max(0, activeParses - 1);
+            }
+
+            if (cancel.isCancelled()) return;
+
+            const validation = validateReceiptsPayload(JSON.stringify(parsedPayload), {
+              maxJsonBytes: config.maxJsonBytes,
+            });
+            if (!validation.ok) {
+              responseSpec = {
+                status: 422,
+                body: { code: validation.code, error: validation.error },
+                opts: { req },
+              };
+            } else {
+              const saved = await store.save(validation.data, { ownerUid: auth.user.uid, source: "demo-upload" });
+              responseSpec = {
+                status: 201,
+                body: {
+                  id: saved.id,
+                  shareUrl: `/m/${saved.id}`,
+                  createdAt: saved.createdAt,
+                  expiresAt: saved.expiresAt,
+                  summary: summarizeMatch(validation.data),
+                },
+                opts: { req },
+              };
+            }
+          }
         } finally {
-          activeParses = Math.max(0, activeParses - 1);
           if (jobDir) {
-            await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+            await fs.promises.rm(jobDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }).catch(() => {});
           }
+          inFlightJobs = Math.max(0, inFlightJobs - 1);
         }
+
+        if (responseSpec && !cancel.isCancelled()) {
+          return sendJson(res, responseSpec.status, responseSpec.body, responseSpec.opts);
+        }
+        return;
       }
 
       return sendJson(res, 404, { error: "Not found." }, { req });
     } catch (err) {
-      if (res.writableEnded) return;
+      if (cancel.isCancelled() || res.writableEnded || res.destroyed) return;
       const status = err && err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
       const code = err && err.code ? err.code : "INTERNAL_ERROR";
       const message =
         status >= 500 && config.nodeEnv === "production" ? "Internal server error." : err.message || "Request failed.";
-      sendJson(res, status, { code, error: message }, { closeConnection: Boolean(err?.closeConnection || status === 413), req });
+      sendJson(
+        res,
+        status,
+        { code, error: message },
+        { closeConnection: Boolean(err?.closeConnection || status === 413 || status === 408), req }
+      );
+    } finally {
+      cancel.cleanup();
     }
   };
 
   const server = config.useHttp2 ? http2.createServer(requestHandler) : http.createServer(requestHandler);
+  const socketTimeoutMs = Math.max(config.uploadTimeoutMs + 60_000, 300_000);
 
-  // Allow up to 5 minutes for large demo uploads on slower home uplinks (aligned with Cloud Run request timeout)
-  if (!config.useHttp2) {
-    server.requestTimeout = 300_000;
+  if (config.useHttp2) {
+    server.setTimeout(socketTimeoutMs);
+  } else {
+    server.requestTimeout = socketTimeoutMs;
     server.headersTimeout = 15_000;
     server.keepAliveTimeout = 65_000;
+    server.setTimeout(socketTimeoutMs);
   }
 
   return { server, store, config };
@@ -601,9 +850,11 @@ if (require.main === module) {
     console.log(
       `CS2 Death Receipts prototype listening on http://${host}:${port} (protocol=${
         config.useHttp2 ? "h2c" : "http/1.1"
-      }, env=${config.nodeEnv}, localUnauth=${config.allowUnauthenticatedUploads && config.nodeEnv !== "production"})`
+      }, demoUploads=${!config.disableDemoUploads}, maxInFlightJobs=${config.maxInFlightJobs}, env=${
+        config.nodeEnv
+      }, localUnauth=${config.allowUnauthenticatedUploads && config.nodeEnv !== "production"})`
     );
   });
 }
 
-module.exports = { createAppServer };
+module.exports = { createAppServer, summarizeMatch };

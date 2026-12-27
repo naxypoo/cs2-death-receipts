@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const zlib = require("node:zlib");
 const { Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
-const { movementCheck } = require("../metrics");
+const { BUFFER, movementCheck } = require("../metrics");
 
 // Source 2 CS2 demo header ("PBDEMS2\0") and Zstandard frame magic
 const CS2_DEMO_MAGIC = Buffer.from([0x50, 0x42, 0x44, 0x45, 0x4d, 0x53, 0x32, 0x00]);
@@ -14,10 +14,30 @@ const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const MECH_FLAGS = new Set(["FAILED_COUNTER_STRAFE", "CAUGHT_UTIL_OR_KNIFE", "MID_AIR_SHOT"]);
+const ELIGIBLE_CHECKS = new Set(["over", "within", "borderline"]);
+const V2_CHECKS = new Set([
+  "over",
+  "borderline",
+  "within",
+  "airborne",
+  "unsupported",
+  "unknown_motion",
+  "unknown_range",
+  "earlier_burst",
+  "other_target",
+  "close",
+  "post_round",
+  "no_shots",
+  "excluded",
+]);
+const V3_CHECKS = new Set([...V2_CHECKS, "unverified_motion"]);
+
 const DEFAULTS = {
   maxUploadBytes: 750 * 1024 * 1024, // 750 MB (covers long OT raw .dem and .dem.zst)
   maxDecompressedBytes: 1200 * 1024 * 1024, // 1200 MB hard cap against zstd bombs in Cloud Run tmpfs
   maxJsonBytes: 512 * 1024, // 512 KB for pre-parsed receipts.json
+  uploadTimeoutMs: 240_000, // 4 min absolute upload deadline (pair with Cloud Run --timeout=360)
   maxPlayers: 20,
   maxDeathsPerPlayer: 200,
   maxTotalDeaths: 1200,
@@ -28,7 +48,12 @@ function createHttpError(status, code, message) {
   const err = new Error(message);
   err.status = status;
   err.code = code;
+  err.isHttpError = true;
   return err;
+}
+
+function hasMechanicalFlag(death) {
+  return Array.isArray(death?.flags) && death.flags.some((f) => MECH_FLAGS.has(f));
 }
 
 function isPlainObject(v) {
@@ -197,8 +222,8 @@ async function decompressZstdSafe(inputPath, outPath, options = {}) {
 
 /**
  * Validates raw receipts.json (v1, v2, or v3) before storage.
- * Preserves steamid strings and all v3 death context fields (`flashed`, `defusing`, `planting`, `reload_ms`)
- * while blocking oversized payloads, prototype pollution, implausible counts, and inconsistent v3 evidence.
+ * Enforces mechanical evidence consistency across v2/v3 matching cli.js, metrics.js, and mockup.html
+ * without inventing missing fields or breaking legitimate v1/v2/v3 exports.
  */
 function validateReceiptsPayload(rawText, options = {}) {
   const maxBytes = options.maxJsonBytes ?? DEFAULTS.maxJsonBytes;
@@ -240,6 +265,8 @@ function validateReceiptsPayload(rawText, options = {}) {
   if (![1, 2, 3].includes(parsed.schema_version)) {
     return { ok: false, status: 400, code: "UNSUPPORTED_SCHEMA", error: "schema_version must be 1, 2, or 3." };
   }
+
+  const schemaVersion = parsed.schema_version;
 
   if (parsed.map !== undefined && parsed.map !== null && (typeof parsed.map !== "string" || parsed.map.length > 64)) {
     return { ok: false, status: 400, code: "INVALID_MAP", error: 'Field "map" must be a string up to 64 chars.' };
@@ -349,6 +376,21 @@ function validateReceiptsPayload(rawText, options = {}) {
       if (d.reload_ms !== undefined && d.reload_ms !== null && (!Number.isInteger(d.reload_ms) || d.reload_ms < 0 || d.reload_ms > 60000)) {
         return { ok: false, status: 400, code: "INVALID_RELOAD_MS", error: `Invalid reload_ms in players[${i}].deaths[${j}].` };
       }
+      if (d.equipment !== undefined && d.equipment !== null) {
+        if (
+          !isPlainObject(d.equipment) ||
+          (d.equipment.equipped_ms !== undefined && d.equipment.equipped_ms !== null && !Number.isFinite(d.equipment.equipped_ms))
+        ) {
+          return { ok: false, status: 400, code: "INVALID_EQUIPMENT", error: `Invalid equipment in players[${i}].deaths[${j}].` };
+        }
+      }
+
+      if (schemaVersion === 2 && !V2_CHECKS.has(d.movement_check)) {
+        return { ok: false, status: 400, code: "INVALID_MOVEMENT_CHECK", error: `Invalid v2 movement_check in players[${i}].deaths[${j}].` };
+      }
+      if (schemaVersion === 3 && !V3_CHECKS.has(d.movement_check)) {
+        return { ok: false, status: 400, code: "INVALID_MOVEMENT_CHECK", error: `Invalid v3 movement_check in players[${i}].deaths[${j}].` };
+      }
 
       const cleanShots = [];
       for (let k = 0; k < d.shots.length; k++) {
@@ -356,7 +398,10 @@ function validateReceiptsPayload(rawText, options = {}) {
         if (!isPlainObject(s) || typeof s.weapon !== "string" || s.weapon.trim().length === 0 || s.weapon.length > 40) {
           return { ok: false, status: 400, code: "INVALID_SHOT", error: `Invalid shot in players[${i}].deaths[${j}].shots[${k}].` };
         }
-        if (s.speed_u !== null && (typeof s.speed_u !== "number" || !Number.isFinite(s.speed_u) || s.speed_u < 0 || s.speed_u > 10000)) {
+        if (
+          !(schemaVersion >= 2 && s.speed_u === null) &&
+          (typeof s.speed_u !== "number" || !Number.isFinite(s.speed_u) || s.speed_u < 0 || s.speed_u > 10000)
+        ) {
           return { ok: false, status: 400, code: "INVALID_SPEED", error: `Invalid speed_u in shot ${k}.` };
         }
         if (s.threshold_u !== undefined && s.threshold_u !== null && (typeof s.threshold_u !== "number" || !Number.isFinite(s.threshold_u) || s.threshold_u < 0 || s.threshold_u > 10000)) {
@@ -384,7 +429,7 @@ function validateReceiptsPayload(rawText, options = {}) {
         });
       }
 
-      // Deduplicate flags and sanitize death record BEFORE verifying v3 invariants
+      // Deduplicate flags and sanitize death record without inventing absent optional v2/v3 fields on v1
       const cleanFlags = Array.from(new Set(d.flags.map((f) => f.slice(0, 48))));
       const cleanDeath = {
         round: d.round,
@@ -397,21 +442,7 @@ function validateReceiptsPayload(rawText, options = {}) {
         after_round_end: Boolean(d.after_round_end),
         non_combat_cause: typeof d.non_combat_cause === "string" ? d.non_combat_cause.slice(0, 40) : null,
         engage_dist_u: Number.isFinite(d.engage_dist_u) ? Math.round(d.engage_dist_u) : null,
-        adjacent_speed_u: Number.isInteger(d.adjacent_speed_u) ? d.adjacent_speed_u : null,
         traded: Boolean(d.traded),
-        trade_ms: Number.isFinite(d.trade_ms) ? Math.round(d.trade_ms) : null,
-        movement_check: typeof d.movement_check === "string" ? d.movement_check.slice(0, 32) : null,
-        equipment: isPlainObject(d.equipment)
-          ? {
-              previous_item: typeof d.equipment.previous_item === "string" ? d.equipment.previous_item.slice(0, 40) : null,
-              equipped_ms: Number.isFinite(d.equipment.equipped_ms) ? Math.round(d.equipment.equipped_ms) : null,
-              switch_status: typeof d.equipment.switch_status === "string" ? d.equipment.switch_status.slice(0, 24) : null,
-            }
-          : null,
-        flashed: d.flashed === undefined ? null : d.flashed,
-        defusing: d.defusing === undefined ? null : d.defusing,
-        planting: Boolean(d.planting),
-        reload_ms: d.reload_ms === undefined ? null : d.reload_ms,
         nearest_mate_dist_u: Number.isFinite(d.nearest_mate_dist_u) ? Math.round(d.nearest_mate_dist_u) : null,
         crossfire_enemies: Number.isInteger(d.crossfire_enemies) ? d.crossfire_enemies : 0,
         prior_gun_damage: Number.isFinite(d.prior_gun_damage) ? Math.round(d.prior_gun_damage) : 0,
@@ -419,7 +450,75 @@ function validateReceiptsPayload(rawText, options = {}) {
         shots: cleanShots,
       };
 
-      if (parsed.schema_version === 3) {
+      if (d.trade_ms !== undefined) {
+        cleanDeath.trade_ms = Number.isFinite(d.trade_ms) ? Math.round(d.trade_ms) : null;
+      }
+      if (d.movement_check !== undefined || schemaVersion >= 2) {
+        cleanDeath.movement_check = typeof d.movement_check === "string" ? d.movement_check.slice(0, 32) : null;
+      }
+      if (d.adjacent_speed_u !== undefined || schemaVersion === 3) {
+        cleanDeath.adjacent_speed_u = Number.isInteger(d.adjacent_speed_u) ? d.adjacent_speed_u : null;
+      }
+      if (d.equipment !== undefined) {
+        cleanDeath.equipment = isPlainObject(d.equipment)
+          ? {
+              previous_item: typeof d.equipment.previous_item === "string" ? d.equipment.previous_item.slice(0, 40) : null,
+              equipped_ms: Number.isFinite(d.equipment.equipped_ms) ? Math.round(d.equipment.equipped_ms) : null,
+              switch_status: typeof d.equipment.switch_status === "string" ? d.equipment.switch_status.slice(0, 24) : null,
+            }
+          : null;
+      }
+      if (d.flashed !== undefined) cleanDeath.flashed = d.flashed;
+      if (d.defusing !== undefined) cleanDeath.defusing = d.defusing;
+      if (d.planting !== undefined) cleanDeath.planting = Boolean(d.planting);
+      if (d.reload_ms !== undefined) cleanDeath.reload_ms = d.reload_ms;
+
+      // Enforce v2 & v3 mechanical consistency against the sanitized record
+      if (schemaVersion === 2) {
+        const first = cleanDeath.shots[0];
+        const assessed = ELIGIBLE_CHECKS.has(cleanDeath.movement_check);
+        if (cleanDeath.non_combat_cause || cleanDeath.after_round_end) {
+          if (assessed || hasMechanicalFlag(cleanDeath)) {
+            return {
+              ok: false,
+              status: 400,
+              code: "INCONSISTENT_V2_EVIDENCE",
+              error: `Non-combat or post-round death cannot carry mechanical flags in players[${i}].deaths[${j}].`,
+            };
+          }
+        }
+        if (assessed) {
+          const validOpening =
+            first &&
+            first.speed_u != null &&
+            first.threshold_u != null &&
+            ["STAND", "CROUCH"].includes(first.posture) &&
+            cleanDeath.engage_dist_u > 350;
+          const expectedV2 = validOpening
+            ? first.speed_u > first.threshold_u + BUFFER
+              ? "over"
+              : first.speed_u > first.threshold_u
+                ? "borderline"
+                : "within"
+            : null;
+          if (!validOpening || cleanDeath.movement_check !== expectedV2) {
+            return {
+              ok: false,
+              status: 400,
+              code: "INCONSISTENT_V2_EVIDENCE",
+              error: `Opening assessment conflicts with v2 evidence in players[${i}].deaths[${j}].`,
+            };
+          }
+        }
+        if (cleanDeath.flags.includes("FAILED_COUNTER_STRAFE") !== (cleanDeath.movement_check === "over")) {
+          return {
+            ok: false,
+            status: 400,
+            code: "INCONSISTENT_V2_EVIDENCE",
+            error: `FAILED_COUNTER_STRAFE conflicts with v2 movement_check in players[${i}].deaths[${j}].`,
+          };
+        }
+      } else if (schemaVersion === 3) {
         const expected = cleanDeath.non_combat_cause
           ? "excluded"
           : movementCheck(cleanDeath.shots, cleanDeath.engage_dist_u, cleanDeath.after_round_end, cleanDeath.adjacent_speed_u);
@@ -432,6 +531,34 @@ function validateReceiptsPayload(rawText, options = {}) {
             status: 400,
             code: "INCONSISTENT_V3_EVIDENCE",
             error: `Opening assessment conflicts with recorded evidence in players[${i}].deaths[${j}].`,
+          };
+        }
+        if ((cleanDeath.non_combat_cause || cleanDeath.after_round_end) && hasMechanicalFlag(cleanDeath)) {
+          return {
+            ok: false,
+            status: 400,
+            code: "INCONSISTENT_V3_EVIDENCE",
+            error: `Non-combat or post-round death cannot carry mechanical flags in players[${i}].deaths[${j}].`,
+          };
+        }
+        const expectedMidAir = cleanDeath.movement_check === "airborne" && cleanDeath.shots[0]?.weapon !== "ssg08";
+        if (cleanDeath.flags.includes("MID_AIR_SHOT") !== expectedMidAir) {
+          return {
+            ok: false,
+            status: 400,
+            code: "INCONSISTENT_V3_EVIDENCE",
+            error: `MID_AIR_SHOT conflicts with v3 opening posture/weapon in players[${i}].deaths[${j}].`,
+          };
+        }
+        if (
+          cleanDeath.flags.includes("CAUGHT_UTIL_OR_KNIFE") &&
+          (cleanDeath.planting === true || cleanDeath.defusing === true || Boolean(cleanDeath.equipment?.switch_status))
+        ) {
+          return {
+            ok: false,
+            status: 400,
+            code: "INCONSISTENT_V3_EVIDENCE",
+            error: `CAUGHT_UTIL_OR_KNIFE conflicts with objective/quick-switch exemption in players[${i}].deaths[${j}].`,
           };
         }
       }
@@ -451,22 +578,26 @@ function validateReceiptsPayload(rawText, options = {}) {
       }
     }
 
-    cleanPlayers.push({
+    const cleanPlayer = {
       steamid: cleanSteamId,
       name: cleanName,
       team_num: Number.isInteger(p.team_num) ? p.team_num : 0,
       deaths_total: cleanDeaths.length,
-      movement_borderline: cleanDeaths.filter((d) => d.movement_check === "borderline").length,
-      movement_eligible: cleanDeaths.filter((d) => ["over", "within", "borderline"].includes(d.movement_check)).length,
       flag_counts: flagCounts,
       deaths: cleanDeaths,
-    });
+    };
+    if (schemaVersion >= 2) {
+      cleanPlayer.movement_borderline = cleanDeaths.filter((d) => d.movement_check === "borderline").length;
+      cleanPlayer.movement_eligible = cleanDeaths.filter((d) => ELIGIBLE_CHECKS.has(d.movement_check)).length;
+    }
+
+    cleanPlayers.push(cleanPlayer);
   }
 
   return {
     ok: true,
     data: {
-      schema_version: parsed.schema_version,
+      schema_version: schemaVersion,
       map: typeof parsed.map === "string" && parsed.map.trim() ? parsed.map.trim() : "unknown",
       tickrate: parsed.tickrate ?? 64,
       parsed_ms: parsed.parsed_ms ?? 0,
@@ -538,28 +669,45 @@ let cachedCerts = null;
 let cachedCertsExpiryMs = 0;
 let lastForcedRefreshMs = 0;
 
-async function fetchFirebaseCerts({ forceRefresh = false } = {}) {
-  const now = Date.now();
-  if (!forceRefresh && cachedCerts && now < cachedCertsExpiryMs) return cachedCerts;
-  if (forceRefresh && cachedCerts && now - lastForcedRefreshMs < 60_000) return cachedCerts;
+function resetFirebaseCertCache() {
+  cachedCerts = null;
+  cachedCertsExpiryMs = 0;
+  lastForcedRefreshMs = 0;
+}
 
-  const res = await fetch(
-    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
-    { signal: AbortSignal.timeout(5000) }
-  );
-  if (!res.ok) throw new Error(`Failed to fetch Firebase certs (${res.status})`);
-  const cc = res.headers.get("cache-control") || "";
-  const match = /max-age=(\d+)/i.exec(cc);
-  const ttlMs = match ? Math.min(Number(match[1]) * 1000, 6 * 3600 * 1000) : 3600 * 1000;
-  cachedCerts = await res.json();
-  cachedCertsExpiryMs = now + ttlMs;
-  if (forceRefresh) lastForcedRefreshMs = now;
-  return cachedCerts;
+async function fetchFirebaseCerts({ forceRefresh = false, fetchImpl = fetch, nowMs = Date.now() } = {}) {
+  if (!forceRefresh && cachedCerts && nowMs < cachedCertsExpiryMs) return cachedCerts;
+  if (forceRefresh && cachedCerts && nowMs - lastForcedRefreshMs < 60_000) return cachedCerts;
+
+  try {
+    const res = await fetchImpl(
+      "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+      { signal: AbortSignal.timeout(5000) }
+    );
+    if (!res || !res.ok) {
+      throw createHttpError(503, "AUTH_PROVIDER_UNAVAILABLE", "Authentication service temporarily unavailable.");
+    }
+    const cc = res.headers?.get?.("cache-control") || "";
+    const match = /max-age=(\d+)/i.exec(cc);
+    const ttlMs = match ? Math.min(Number(match[1]) * 1000, 6 * 3600 * 1000) : 3600 * 1000;
+    const data = await res.json();
+    if (!isPlainObject(data)) {
+      throw createHttpError(503, "AUTH_PROVIDER_UNAVAILABLE", "Authentication service temporarily unavailable.");
+    }
+    cachedCerts = data;
+    cachedCertsExpiryMs = nowMs + ttlMs;
+    if (forceRefresh) lastForcedRefreshMs = nowMs;
+    return cachedCerts;
+  } catch (err) {
+    if (err && err.isHttpError) throw err;
+    throw createHttpError(503, "AUTH_PROVIDER_UNAVAILABLE", "Authentication service temporarily unavailable.");
+  }
 }
 
 /**
  * Verifies a Firebase Auth JWT ID token (RS256) using Google's x509 certs.
- * Zero extra npm packages required; handles safe own-property kid lookup and key rotation refresh.
+ * Zero extra npm packages required; validates auth_time, handles safe own-property kid lookup,
+ * rate-limited key-rotation refresh, and maps cert-fetch outages to 503.
  */
 async function verifyFirebaseIdToken(idToken, projectId, options = {}) {
   if (typeof idToken !== "string" || idToken.split(".").length !== 3) {
@@ -583,12 +731,17 @@ async function verifyFirebaseIdToken(idToken, projectId, options = {}) {
     throw createHttpError(401, "INVALID_TOKEN_ALG", "Unsupported token signing algorithm.");
   }
 
-  let certs = options.certs || (await fetchFirebaseCerts());
-  let certPem = Object.prototype.hasOwnProperty.call(certs, header.kid) ? certs[header.kid] : null;
+  const getCerts =
+    typeof options.fetchCerts === "function"
+      ? options.fetchCerts
+      : (opts) => fetchFirebaseCerts({ ...opts, fetchImpl: options.fetchImpl || fetch, nowMs: options.nowMs ?? Date.now() });
+
+  let certs = options.certs || (await getCerts({ forceRefresh: false }));
+  let certPem = isPlainObject(certs) && Object.prototype.hasOwnProperty.call(certs, header.kid) ? certs[header.kid] : null;
   if (!certPem && !options.certs) {
-    // Retry once on key rotation (rate-limited to max once per 60s)
-    certs = await fetchFirebaseCerts({ forceRefresh: true });
-    certPem = Object.prototype.hasOwnProperty.call(certs, header.kid) ? certs[header.kid] : null;
+    // Retry once on key rotation (rate-limited inside fetchFirebaseCerts)
+    certs = await getCerts({ forceRefresh: true });
+    certPem = isPlainObject(certs) && Object.prototype.hasOwnProperty.call(certs, header.kid) ? certs[header.kid] : null;
   }
   if (typeof certPem !== "string" || (!certPem.includes("BEGIN CERTIFICATE") && !certPem.includes("BEGIN PUBLIC KEY"))) {
     throw createHttpError(401, "UNKNOWN_KEY_ID", "Unknown Firebase signing key.");
@@ -614,6 +767,9 @@ async function verifyFirebaseIdToken(idToken, projectId, options = {}) {
   if (!Number.isFinite(payload.iat) || payload.iat > nowSec + 300) {
     throw createHttpError(401, "TOKEN_FUTURE", "Token issued-at timestamp is invalid.");
   }
+  if (!Number.isInteger(payload.auth_time) || payload.auth_time <= 0 || payload.auth_time > nowSec + 300) {
+    throw createHttpError(401, "BAD_AUTH_TIME", "Token auth_time claim is invalid.");
+  }
   if (typeof payload.sub !== "string" || payload.sub.length === 0) {
     throw createHttpError(401, "BAD_SUBJECT", "Token missing subject.");
   }
@@ -623,7 +779,7 @@ async function verifyFirebaseIdToken(idToken, projectId, options = {}) {
 
 /**
  * Write-route authentication guard.
- * Fail-closed in production: refuses unauthenticated writes if NODE_ENV=production.
+ * Fail-closed in production and never leaks raw internal exception messages when NODE_ENV=production.
  */
 async function authorizeWriteRequest(req, config = {}) {
   const isProd = config.nodeEnv === "production";
@@ -658,7 +814,10 @@ async function authorizeWriteRequest(req, config = {}) {
     const claims =
       typeof config.verifyToken === "function"
         ? await config.verifyToken(token)
-        : await verifyFirebaseIdToken(token, config.firebaseProjectId);
+        : await verifyFirebaseIdToken(token, config.firebaseProjectId, {
+            fetchCerts: config.fetchCerts,
+            fetchImpl: config.fetchImpl,
+          });
 
     if (Array.isArray(config.allowedEmails) && config.allowedEmails.length > 0) {
       const email = String(claims.email || "").toLowerCase();
@@ -674,11 +833,19 @@ async function authorizeWriteRequest(req, config = {}) {
 
     return { ok: true, user: { uid: claims.sub, email: claims.email || null, mode: "firebase" } };
   } catch (err) {
+    if (err && err.isHttpError) {
+      return {
+        ok: false,
+        status: err.status || 401,
+        code: err.code || "AUTH_INVALID",
+        error: err.message,
+      };
+    }
     return {
       ok: false,
-      status: err.status || 401,
-      code: err.code || "AUTH_INVALID",
-      error: err.message || "Invalid authentication token.",
+      status: 401,
+      code: "AUTH_INVALID",
+      error: isProd ? "Invalid authentication token." : err?.message || "Invalid authentication token.",
     };
   }
 }
@@ -711,8 +878,10 @@ function applySecurityHeaders(res, { noIndex = false } = {}) {
 module.exports = {
   CS2_DEMO_MAGIC,
   ZSTD_MAGIC,
+  MECH_FLAGS,
   DEFAULTS,
   createHttpError,
+  hasMechanicalFlag,
   isValidMatchId,
   hasCs2DemoMagic,
   hasZstdMagic,
@@ -721,6 +890,8 @@ module.exports = {
   validateReceiptsPayload,
   createRateLimiter,
   getClientIp,
+  fetchFirebaseCerts,
+  resetFirebaseCertCache,
   verifyFirebaseIdToken,
   authorizeWriteRequest,
   applySecurityHeaders,
