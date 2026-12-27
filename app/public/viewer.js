@@ -13,9 +13,39 @@
   const receiptsList = document.getElementById("receipts-list");
 
   const MECH_FLAGS = new Set(["FAILED_COUNTER_STRAFE", "CAUGHT_UTIL_OR_KNIFE", "MID_AIR_SHOT"]);
+  const KNIFE_RE = /knife|bayonet|karambit|daggers|talon|stiletto|ursus|navaja|bowie|falchion|kukri/i;
+  const ITEM_LABELS = {
+    flashbang: "Flashbang",
+    smokegrenade: "Smoke",
+    hegrenade: "HE Grenade",
+    molotov: "Molotov",
+    incgrenade: "Incendiary",
+    incendiary: "Incendiary",
+    decoy: "Decoy",
+    c4: "C4",
+  };
   let matchData = null;
   let selectedIdx = 0;
   let filterMode = "flagged";
+
+  function fmtItem(raw) {
+    const key = String(raw || "unknown").replace(/^weapon_/, "").toLowerCase();
+    if (ITEM_LABELS[key]) return ITEM_LABELS[key];
+    if (KNIFE_RE.test(key)) return key === "knife" ? "Knife" : `Knife (${key})`;
+    return key;
+  }
+
+  function formatFlagLabel(flag, d) {
+    if (flag === "CAUGHT_UTIL_OR_KNIFE") {
+      const held = String(d.holding || "");
+      if (KNIFE_RE.test(held)) return `Caught with Knife (${fmtItem(held)})`;
+      if (held.toLowerCase() === "c4") return "Caught with C4";
+      return `Caught with Util (${fmtItem(held)})`;
+    }
+    if (flag === "FAILED_COUNTER_STRAFE") return "Shot While Moving";
+    if (flag === "MID_AIR_SHOT") return "Shot Mid-Air";
+    return flag;
+  }
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -118,13 +148,32 @@
               ? "pill-within"
               : "pill-neutral";
       pills.appendChild(el("span", `pill ${checkTone}`, `opening: ${d.movement_check || "legacy"}`));
+      if (d.holding && d.holding !== "unknown") {
+        pills.appendChild(el("span", "pill pill-neutral", `holding: ${fmtItem(d.holding)}`));
+      }
       if (d.engage_dist_u != null) pills.appendChild(el("span", "pill pill-neutral", `range: ${d.engage_dist_u}u`));
       if (d.adjacent_speed_u != null) pills.appendChild(el("span", "pill pill-neutral", `adj speed: ${d.adjacent_speed_u} u/s`));
       if (d.traded) pills.appendChild(el("span", "pill pill-within", `traded (${d.trade_ms ?? "?"}ms)`));
       for (const flag of d.flags || []) {
-        pills.appendChild(el("span", `pill ${MECH_FLAGS.has(flag) ? "pill-over" : "pill-neutral"}`, flag));
+        pills.appendChild(el("span", `pill ${MECH_FLAGS.has(flag) ? "pill-over" : "pill-neutral"}`, formatFlagLabel(flag, d)));
       }
       card.appendChild(pills);
+
+      if (d.equipment && (d.equipment.equipped_ms != null || d.equipment.switch_status)) {
+        const eqParts = [];
+        if (d.equipment.equipped_ms != null) {
+          eqParts.push(`Held ${fmtItem(d.holding)} for ${d.equipment.equipped_ms}ms before death`);
+        }
+        if (d.equipment.previous_item) {
+          eqParts.push(`switched from ${fmtItem(d.equipment.previous_item)}`);
+        }
+        if (d.equipment.switch_status === "likely") {
+          eqParts.push("exempted sniper quick-switch");
+        }
+        if (eqParts.length) {
+          card.appendChild(el("p", "muted mono mt-sm m-0", `Equipment: ${eqParts.join(" · ")}`));
+        }
+      }
 
       if (d.shots && d.shots.length > 0) {
         const s0 = d.shots[0];
