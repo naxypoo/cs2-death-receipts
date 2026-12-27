@@ -45,9 +45,22 @@ RUN_LARGE_H2_TEST=1 node --test app/security.test.js
    - `FIREBASE_WEB_API_KEY=<public-firebase-web-api-key>` (enables 1-click **Sign in with Google** in the browser via Firebase Auth modular SDK; optionally set `FIREBASE_AUTH_DOMAIN=<custom-domain>` — defaults to `<project-id>.firebaseapp.com` — and `FIREBASE_JS_SDK_VERSION`, default `13.5.1`).
    - In Firebase Console: enable **Authentication → Sign-in method → Google**, and add your Cloud Run hostname (plus `localhost` for testing) under **Authentication → Settings → Authorized domains**.
    - Optional `ALLOWED_UPLOAD_EMAILS=you@example.com` restricts uploads to specific verified emails; leave it unset to allow any signed-in Google account (each bounded by per-UID rate limiting).
-   - **Scoped CSP / COOP:** Only `GET /` enables `Cross-Origin-Opener-Policy: same-origin-allow-popups` and Google/Firebase auth CSP origins when `FIREBASE_WEB_API_KEY` is configured (no `'unsafe-inline'`). Shared match pages (`/m/<uuid>`) and `/api/*` always keep strict `script-src 'self'`, `connect-src 'self'`, and `Cross-Origin-Opener-Policy: same-origin`.
+   - **Scoped CSP / COOP / Referrer-Policy:** Only `GET /` enables `Cross-Origin-Opener-Policy: same-origin-allow-popups`, `Referrer-Policy: strict-origin-when-cross-origin` (so HTTP-referrer-restricted Firebase Web API keys work), and Google/Firebase auth CSP origins when `FIREBASE_WEB_API_KEY` is configured (no `'unsafe-inline'`). Shared match pages (`/m/<uuid>`) and `/api/*` always keep strict `script-src 'self'`, `connect-src 'self'`, `Referrer-Policy: no-referrer`, and `Cross-Origin-Opener-Policy: same-origin`. Note: `signInWithPopup` is primary; `signInWithRedirect` fallback on cross-origin `<project>.firebaseapp.com` may be blocked by modern browser third-party storage partitioning unless using a custom same-origin `FIREBASE_AUTH_DOMAIN`.
    - `FIRESTORE_PROJECT_ID=<your-project-id>` (required in production unless `ALLOW_EPHEMERAL_STORE=1`; configure Firestore TTL policy on `matches.expiresAt`).
    - **Rate limiting & proxy hops:** Rate limiting is **per-instance in-memory** (not shared across Cloud Run instances; use Cloud Armor / edge limits if scaling out). `getClientIp()` trusts the rightmost `TRUSTED_PROXY_HOPS` (default `1` for Cloud Run's Google Front End); increase `TRUSTED_PROXY_HOPS` only if you add another trusted reverse proxy in front of Cloud Run.
-4. **Build context ignore files:**
-   - **`.gcloudignore`** (repo root) controls which files `gcloud run deploy --source` / `gcloud builds submit` uploads to **Cloud Build**.
-   - **`.dockerignore` / `app/Dockerfile.dockerignore`** controls the **Docker / BuildKit** build context when running `docker build -f app/Dockerfile .` locally or inside Cloud Build.
+4. **Build context & Cloud Build / Cloud Run commands:**
+   - **Do NOT use `gcloud run deploy --source .` directly:** Cloud Run `--source .` only detects a root `Dockerfile` and would fall back to Cloud Buildpacks (which fails because `package.json` has no `start` script and `app/Dockerfile` lives under `app/`).
+   - **`.gcloudignore`** (repo root) excludes `.git`, `node_modules`, `out`, `*.dem`, `*.dem.zst`, `.env*`, tests, and `mockup.html` when running `gcloud builds submit`.
+   - **`app/Dockerfile.dockerignore`** excludes the same paths for BuildKit (`docker build -f app/Dockerfile .` locally and via `DOCKER_BUILDKIT=1` in `app/cloudbuild.yaml`).
+   - **Build + deploy (2-step, after explicit owner approval):**
+     ```bash
+     # 1. Build & push container image via Cloud Build using app/Dockerfile + BuildKit
+     gcloud builds submit --config app/cloudbuild.yaml \
+       --substitutions=_IMAGE=<REGION>-docker.pkg.dev/<PROJECT_ID>/<REPO>/cs2-death-receipts:<TAG> .
+
+     # 2. Deploy to Cloud Run with HTTP/2 h2c + 4 GiB RAM
+     gcloud run deploy cs2-death-receipts \
+       --image=<REGION>-docker.pkg.dev/<PROJECT_ID>/<REPO>/cs2-death-receipts:<TAG> \
+       --region=<REGION> --use-http2 --memory=4Gi --timeout=360 --concurrency=1 --max-instances=2 \
+       --set-env-vars="NODE_ENV=production,USE_HTTP2=1,FIREBASE_PROJECT_ID=<PROJECT_ID>,FIREBASE_WEB_API_KEY=<WEB_API_KEY>,FIRESTORE_PROJECT_ID=<PROJECT_ID>"
+     ```

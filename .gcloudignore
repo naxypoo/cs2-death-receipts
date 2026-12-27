@@ -1,0 +1,14 @@
+# Exclude VCS, local dependencies, raw CS2 demos, secrets, and non-runtime files from Cloud Build uploads
+.gcloudignore
+.git
+.gitignore
+node_modules/
+out/
+*.dem
+*.dem.zst
+*.log
+.env
+.env.*
+app/security.test.js
+metrics.test.js
+mockup.html

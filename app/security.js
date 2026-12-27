@@ -925,7 +925,7 @@ function applySecurityHeaders(res, { noIndex = false, firebaseAuthDomain = null 
   res.setHeader("Content-Security-Policy", csp.join("; "));
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Referrer-Policy", allowGooglePopup ? "strict-origin-when-cross-origin" : "no-referrer");
   res.setHeader("Cross-Origin-Opener-Policy", allowGooglePopup ? "same-origin-allow-popups" : "same-origin");
   if (noIndex) {
     res.setHeader("X-Robots-Tag", "noindex, nofollow");

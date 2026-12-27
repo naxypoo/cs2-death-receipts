@@ -126,13 +126,18 @@ function sendJson(
   res.end(payload);
 }
 
-async function sendStaticFile(res, fileName, contentType, { noIndex = false, firebaseAuthDomain = null } = {}) {
+async function sendStaticFile(
+  res,
+  fileName,
+  contentType,
+  { noIndex = false, noStore = false, firebaseAuthDomain = null } = {}
+) {
   const fullPath = path.join(PUBLIC_DIR, fileName);
   const content = await fs.promises.readFile(fullPath);
   if (res.writableEnded || res.destroyed) return;
   applySecurityHeaders(res, { noIndex, firebaseAuthDomain });
   res.setHeader("Content-Type", contentType);
-  res.setHeader("Cache-Control", noIndex || firebaseAuthDomain ? "no-store" : "public, max-age=300");
+  res.setHeader("Cache-Control", noIndex || noStore || firebaseAuthDomain ? "no-store" : "public, max-age=300");
   res.statusCode = 200;
   res.end(content);
 }
@@ -633,6 +638,7 @@ function createAppServer(options = {}) {
         const pageAuthDomain = pathname === "/" ? config.firebaseClientConfig?.authDomain || null : null;
         return await sendStaticFile(res, asset.file, asset.type, {
           noIndex: asset.noIndex,
+          noStore: pathname === "/",
           firebaseAuthDomain: pageAuthDomain,
         });
       }

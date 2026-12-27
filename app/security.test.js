@@ -1434,8 +1434,14 @@ test("GET /api/auth-config and scoped CSP/COOP enable Google Sign-In on / while 
     assert.equal(cfg.firebase, null);
 
     const homeRes = await fetch(`${localSrv.baseUrl}/`);
+    assert.equal(homeRes.headers.get("cache-control"), "no-store");
     assert.equal(homeRes.headers.get("cross-origin-opener-policy"), "same-origin");
+    assert.equal(homeRes.headers.get("referrer-policy"), "no-referrer");
     assert.match(homeRes.headers.get("content-security-policy"), /script-src 'self';/);
+
+    const jsRes = await fetch(`${localSrv.baseUrl}/app.js`);
+    assert.equal(jsRes.headers.get("cache-control"), "public, max-age=300");
+    assert.equal(jsRes.headers.get("referrer-policy"), "no-referrer");
   } finally {
     await localSrv.close();
   }
@@ -1453,6 +1459,7 @@ test("GET /api/auth-config and scoped CSP/COOP enable Google Sign-In on / while 
     assert.equal(cfgRes.status, 200);
     assert.equal(cfgRes.headers.get("cache-control"), "no-store");
     assert.equal(cfgRes.headers.get("cross-origin-opener-policy"), "same-origin");
+    assert.equal(cfgRes.headers.get("referrer-policy"), "no-referrer");
     const cfg = await cfgRes.json();
     assert.equal(cfg.authMode, "firebase");
     assert.equal(cfg.googleSignInEnabled, true);
@@ -1464,11 +1471,12 @@ test("GET /api/auth-config and scoped CSP/COOP enable Google Sign-In on / while 
     });
     assert.equal(JSON.stringify(cfg).includes("secret-owner@example.com"), false, "never leak allowedEmails");
 
-    // GET / gets same-origin-allow-popups + Google/Firebase CSP without unsafe-inline
+    // GET / gets same-origin-allow-popups + strict-origin-when-cross-origin + Google/Firebase CSP without unsafe-inline
     const homeRes = await fetch(`${prodSrv.baseUrl}/`);
     assert.equal(homeRes.status, 200);
     assert.equal(homeRes.headers.get("cache-control"), "no-store");
     assert.equal(homeRes.headers.get("cross-origin-opener-policy"), "same-origin-allow-popups");
+    assert.equal(homeRes.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
     const homeCsp = homeRes.headers.get("content-security-policy");
     assert.match(homeCsp, /script-src 'self' https:\/\/www\.gstatic\.com https:\/\/apis\.google\.com/);
     assert.equal(homeCsp.includes("unsafe-inline"), false);
@@ -1488,6 +1496,7 @@ test("GET /api/auth-config and scoped CSP/COOP enable Google Sign-In on / while 
     const viewerRes = await fetch(`${prodSrv.baseUrl}${created.shareUrl}`);
     assert.equal(viewerRes.status, 200);
     assert.equal(viewerRes.headers.get("cross-origin-opener-policy"), "same-origin");
+    assert.equal(viewerRes.headers.get("referrer-policy"), "no-referrer");
     assert.match(viewerRes.headers.get("content-security-policy"), /script-src 'self';/);
     assert.match(viewerRes.headers.get("content-security-policy"), /connect-src 'self';/);
     assert.equal(viewerRes.headers.get("x-robots-tag"), "noindex, nofollow");
@@ -1549,6 +1558,14 @@ test("app.js Google Sign-In UI state helpers and token resolution handle all aut
   assert.equal(els.signInBtn.classList.contains("hidden"), true);
   assert.equal(els.manualTokenBox.classList.contains("hidden"), false);
   assert.equal(els.manualTokenBox.open, true);
+
+  // Config probe failure ("unknown") shows unavailable state + manual token fallback rather than local-dev
+  applyAuthUiState(els, getAuthUiState({ authMode: "unknown", googleSignInEnabled: false, user: null }));
+  assert.equal(els.authBar.classList.contains("hidden"), false);
+  assert.equal(els.authHeading.textContent, "Server config unavailable");
+  assert.equal(els.signInBtn.classList.contains("hidden"), true);
+  assert.equal(els.manualTokenBox.classList.contains("hidden"), false);
+  assert.equal(await resolveAuthToken({ authMode: "unknown", manualToken: "  fallback-jwt  " }), "fallback-jwt");
 
   // Token resolution prefers fresh currentUser.getIdToken() over manual fallback
   assert.equal(await resolveAuthToken({ authMode: "local-dev", manualToken: "ignored" }), "");

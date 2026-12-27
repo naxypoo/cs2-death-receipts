@@ -1,9 +1,16 @@
 .git
+.gitignore
+.gcloudignore
 node_modules
 out
 *.dem
 *.dem.zst
 *.log
+.env
+.env.*
+app/cloudbuild.yaml
+app/firestore.rules
+app/README.md
 app/security.test.js
 metrics.test.js
 mockup.html

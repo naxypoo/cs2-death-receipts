@@ -48,6 +48,17 @@ function getAuthUiState({ authMode = "local-dev", googleSignInEnabled = false, u
       openManualToken: false,
     };
   }
+  if (authMode === "unknown") {
+    return {
+      showAuthBar: true,
+      heading: "Server config unavailable",
+      userLabel: "Could not load sign-in settings. Refresh the page or paste a Firebase ID token below.",
+      showSignIn: false,
+      showSignOut: false,
+      showManualToken: true,
+      openManualToken: false,
+    };
+  }
   if (googleSignInEnabled) {
     if (user) {
       return {
@@ -130,10 +141,12 @@ function initUploadPage() {
   let inFlight = false;
   let uploadSeq = 0;
   let demoUploadsEnabled = true;
-  let authMode = "local-dev";
+  let authMode = "unknown";
+  let configLoaded = false;
   let googleSignInEnabled = false;
   let currentUser = null;
   let firebaseAuthApi = null;
+  let configPromise = null;
 
   function setStatus(msg, kind) {
     statusEl.textContent = msg;
@@ -173,19 +186,46 @@ function initUploadPage() {
     });
 
     // Finish redirect sign-in if the browser previously fell back from a blocked popup
-    authMod.getRedirectResult(auth).catch((err) => {
-      if (err && err.message) {
-        setStatus(`Google sign-in failed: ${err.message}`, "error");
+    const redirectPromise = authMod.getRedirectResult(auth).then(
+      (cred) => {
+        if (cred && cred.user) {
+          currentUser = cred.user;
+          refreshAuthUi();
+          setStatus("Signed in with Google. Ready to upload.", "ok");
+        }
+      },
+      (err) => {
+        if (err && err.message) {
+          setStatus(`Google sign-in failed: ${err.message}`, "error");
+        }
       }
-    });
+    );
+
+    if (typeof auth.authStateReady === "function") {
+      await auth.authStateReady();
+      currentUser = auth.currentUser || currentUser;
+      refreshAuthUi();
+    }
+    await redirectPromise;
 
     firebaseAuthApi = {
       async signIn() {
         try {
-          await authMod.signInWithPopup(auth, provider);
+          const cred = await authMod.signInWithPopup(auth, provider);
+          currentUser = cred?.user || auth.currentUser || currentUser;
+          refreshAuthUi();
+          setStatus("Signed in with Google. Ready to upload.", "ok");
         } catch (err) {
           if (err && err.code === "auth/popup-blocked") {
-            await authMod.signInWithRedirect(auth, provider);
+            try {
+              setStatus("Popup blocked by browser; redirecting to Google sign-in...", "");
+              await authMod.signInWithRedirect(auth, provider);
+            } catch (redirectErr) {
+              setStatus(
+                `Google sign-in redirect failed: ${redirectErr?.message || "Allow popups for this site and retry."}`,
+                "error"
+              );
+            }
             return;
           }
           if (err && err.code === "auth/popup-closed-by-user") {
@@ -204,8 +244,11 @@ function initUploadPage() {
   async function detectServerConfig() {
     try {
       const res = await fetch("/api/auth-config");
-      if (!res.ok) return;
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
       const cfg = await res.json();
+      configLoaded = true;
       if (cfg && cfg.demoUploadsEnabled === false) {
         demoUploadsEnabled = false;
         applyUploadMode(
@@ -213,7 +256,7 @@ function initUploadPage() {
           false
         );
       }
-      authMode = cfg?.authMode || "local-dev";
+      authMode = cfg?.authMode || "firebase";
       googleSignInEnabled = Boolean(cfg?.googleSignInEnabled && cfg?.firebase);
       refreshAuthUi();
 
@@ -229,8 +272,12 @@ function initUploadPage() {
           if (signInBtn) signInBtn.disabled = false;
         }
       }
-    } catch {
-      // ignore offline/startup config probe error
+    } catch (err) {
+      configLoaded = false;
+      authMode = "unknown";
+      googleSignInEnabled = false;
+      refreshAuthUi();
+      setStatus(`Could not load server auth config (${err?.message || "network error"}). Refresh or retry.`, "error");
     }
   }
 
@@ -268,6 +315,25 @@ function initUploadPage() {
       return;
     }
 
+    if (configPromise) {
+      await configPromise;
+    }
+    if (!configLoaded) {
+      configPromise = detectServerConfig();
+      await configPromise;
+    }
+    if (inFlight) {
+      setStatus("An upload is already in progress. Please wait for it to finish.", "error");
+      return;
+    }
+    if (!configLoaded) {
+      const fallbackToken = String(authTokenInput ? authTokenInput.value : "").trim();
+      if (!fallbackToken) {
+        setStatus("Could not load server auth config. Refresh the page or paste a Bearer token to retry.", "error");
+        return;
+      }
+    }
+
     const isJson = /\.json$/i.test(file.name);
     if (!demoUploadsEnabled && !isJson) {
       setStatus("Raw demo uploads are disabled on this instance. Please select a .receipts.json file.", "error");
@@ -283,6 +349,11 @@ function initUploadPage() {
       });
     } catch (err) {
       setStatus(`Authentication token refresh failed: ${err?.message || "Please sign in again."}`, "error");
+      return;
+    }
+
+    if (inFlight) {
+      setStatus("An upload is already in progress. Please wait for it to finish.", "error");
       return;
     }
 
@@ -396,7 +467,7 @@ function initUploadPage() {
     }
   });
 
-  detectServerConfig();
+  configPromise = detectServerConfig();
 }
 
 if (typeof module !== "undefined" && module.exports) {

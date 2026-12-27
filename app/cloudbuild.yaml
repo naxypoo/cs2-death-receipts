@@ -1,0 +1,23 @@
+# Builds the hardened CS2 Death Receipts container image from app/Dockerfile
+# using the repository root as the Docker build context (with BuildKit enabled
+# so app/Dockerfile.dockerignore is honored alongside root .gcloudignore).
+#
+# Usage (after explicit owner approval for target project/tag):
+#   gcloud builds submit --config app/cloudbuild.yaml \
+#     --substitutions=_IMAGE=<REGION>-docker.pkg.dev/<PROJECT_ID>/<REPO>/cs2-death-receipts:<TAG> .
+steps:
+  - name: "gcr.io/cloud-builders/docker"
+    env:
+      - "DOCKER_BUILDKIT=1"
+    args:
+      - "build"
+      - "--platform"
+      - "linux/amd64"
+      - "-f"
+      - "app/Dockerfile"
+      - "-t"
+      - "${_IMAGE}"
+      - "."
+
+images:
+  - "${_IMAGE}"
