@@ -598,7 +598,7 @@ function createAppServer(options = {}) {
       }
       const pathname = url.pathname;
 
-      if (req.method === "GET" && pathname === "/healthz") {
+      if (req.method === "GET" && (pathname === "/healthz" || pathname === "/api/health")) {
         return sendJson(
           res,
           200,

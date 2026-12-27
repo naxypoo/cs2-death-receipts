@@ -32,7 +32,15 @@ const {
   getUploadModeConfig,
   resolveAuthToken,
 } = require("./public/app");
-const { formatFlagLabel, formatPlayerSub } = require("./public/viewer");
+const {
+  buildEvidenceText,
+  buildHeadlineParts,
+  formatFlagLabel,
+  formatPlayerSub,
+  getReceiptTone,
+  getSwitchTiming,
+  normalizeMatchForViewer,
+} = require("./public/viewer");
 
 function deferred() {
   let resolve;
@@ -1581,4 +1589,65 @@ test("app.js Google Sign-In UI state helpers and token resolution handle all aut
     await resolveAuthToken({ authMode: "firebase", currentUser: null, manualToken: "  manual-jwt  " }),
     "manual-jwt"
   );
+});
+
+// ===========================================================================
+// 10. Polished Viewer Helpers, Zero-innerHTML Guard & /api/health Alias
+// ===========================================================================
+
+test("GET /api/health mirrors /healthz and polished viewer uses strict DOM-only rendering without raw SteamIDs", async () => {
+  // Static regression guard: zero HTML injection sinks in browser scripts
+  for (const rel of ["public/viewer.js", "public/app.js"]) {
+    const src = fs.readFileSync(path.join(__dirname, rel), "utf8");
+    assert.equal(/\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b/.test(src), false, `${rel} must not use innerHTML`);
+    assert.equal(/setAttribute\s*\(\s*["']style["']/.test(src), false, `${rel} must not set inline style attributes`);
+  }
+
+  // Normalize drops raw steamid from viewer objects and generates opaque player keys
+  const rawMatch = makeSyntheticV3Match();
+  rawMatch.players[0].steamid = "76561198000000001";
+  const norm = normalizeMatchForViewer(rawMatch);
+  assert.equal(norm.players[0].player_key, "p01");
+  assert.equal("steamid" in norm.players[0], false);
+  assert.equal(norm.players[0].deaths_total, rawMatch.players[0].deaths.length);
+
+  // Headlines, evidence text, tones, and sniper quick-switch timing
+  const overDeath = norm.players[0].deaths[0];
+  assert.equal(getReceiptTone(overDeath), "over");
+  assert.deepEqual(buildHeadlineParts(overDeath, 3), {
+    prefix: "Moving too fast ",
+    emText: "on shot one.",
+    emClass: "",
+  });
+  assert.match(buildEvidenceText(overDeath, 3), /Both readings exceeded the 88 u\/s review line/);
+
+  const quickSwitchDeath = {
+    movement_check: "within",
+    adjacent_speed_u: 10,
+    after_round_end: false,
+    non_combat_cause: null,
+    holding: "Knife",
+    flags: [],
+    equipment: { previous_item: "awp", equipped_ms: 210, switch_status: "likely" },
+    shots: [{ tick: 1000, ms_before: -450, weapon: "awp", speed_u: 10, threshold_u: 34, posture: "STAND", hit: null }],
+  };
+  assert.deepEqual(getSwitchTiming(quickSwitchDeath), { weapon: "AWP", fired: 450, held: 210 });
+  assert.equal(getReceiptTone(quickSwitchDeath), "clear");
+  assert.deepEqual(buildHeadlineParts(quickSwitchDeath, 3), {
+    prefix: "Likely ",
+    emText: "sniper quick-switch.",
+    emClass: "clear",
+  });
+  assert.match(buildEvidenceText(quickSwitchDeath, 3), /450 ms after the AWP shot/);
+
+  // /api/health returns identical health JSON as /healthz (works externally on Cloud Run where GFE reserves /healthz)
+  const srv = await startTempServer({ allowUnauthenticatedUploads: true });
+  try {
+    const h1 = await (await fetch(`${srv.baseUrl}/healthz`)).json();
+    const res2 = await fetch(`${srv.baseUrl}/api/health`);
+    assert.equal(res2.status, 200);
+    assert.deepEqual(await res2.json(), h1);
+  } finally {
+    await srv.close();
+  }
 });
