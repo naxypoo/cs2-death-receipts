@@ -6,9 +6,43 @@ const path = require("node:path");
 const zlib = require("node:zlib");
 const { pipeline } = require("node:stream/promises");
 const { performance } = require("node:perf_hooks");
-const { parseEvent, parseHeader, parseTicks } = require("@laihoe/demoparser2");
+const { parseEvent, parseEvents, parseHeader, parseTicks } = require("@laihoe/demoparser2");
 
 const { TICK_RATE, ms, finalBurst, openingEvidence, movementCheck, equipmentAtDeath } = require("./metrics");
+
+const ACTIVITY_EVENT_TYPES = [
+  "item_equip",
+  "weapon_reload",
+  "bomb_beginplant",
+  "bomb_abortplant",
+  "bomb_planted",
+];
+const ACTIVITY_EVENT_SET = new Set(ACTIVITY_EVENT_TYPES);
+const PARSE_EVENT_NAMES = [
+  "round_start",
+  "round_end",
+  "round_announce_match_start",
+  "player_death",
+  "weapon_fire",
+  "player_hurt",
+  ...ACTIVITY_EVENT_TYPES,
+];
+const PARSE_EVENT_PLAYER_EXTRA = [
+  "X",
+  "Y",
+  "Z",
+  "team_num",
+  "active_weapon_name",
+  "last_place_name",
+  "is_defusing",
+  "flash_duration",
+  "velocity_X",
+  "velocity_Y",
+  "is_airborne",
+  "duck_amount",
+  "is_scoped",
+];
+const PARSE_EVENT_OTHER_EXTRA = ["total_rounds_played", "is_warmup_period"];
 
 // Rule 6: Weapon accuracy thresholds (u/s)
 const MOVE_THRESHOLDS = {
@@ -110,18 +144,22 @@ async function prepareDemoPath(inputPath) {
   };
 }
 
-function resolveMatchBoundary(demoPath, rawRoundStarts, rawFires, parseEvent) {
+function resolveMatchBoundary(demoPath, rawRoundStarts, rawFires, parseEvent, preloadedMatchStarts = null) {
   // Rule 1: Last round_announce_match_start where total_rounds_played === 0
   let matchStartEvents = [];
-  try {
-    matchStartEvents = parseEvent(
-      demoPath,
-      "round_announce_match_start",
-      [],
-      ["total_rounds_played", "is_warmup_period"]
-    );
-  } catch {
-    matchStartEvents = [];
+  if (Array.isArray(preloadedMatchStarts)) {
+    matchStartEvents = preloadedMatchStarts;
+  } else {
+    try {
+      matchStartEvents = parseEvent(
+        demoPath,
+        "round_announce_match_start",
+        [],
+        ["total_rounds_played", "is_warmup_period"]
+      );
+    } catch {
+      matchStartEvents = [];
+    }
   }
 
   const r0Starts = matchStartEvents
@@ -218,61 +256,101 @@ function buildRoundMapper(rawRoundStarts, rawRoundEnds, matchStartTick) {
   return { getRoundContextForTick, roundCount: deduped.length };
 }
 
-function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTicks }) {
-  const { parseHeader, parseEvent, parseTicks } = source;
+function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseEvents, parseTicks }) {
+  const { parseHeader, parseEvent, parseEvents, parseTicks } = source;
+  const useBatchedParser = typeof parseEvents === "function";
   const t0 = performance.now();
 
   const header = parseHeader(demoPath) || {};
   const mapName = header.map_name || "unknown";
 
-  const rawRoundStarts = parseEvent(
-    demoPath,
-    "round_start",
-    [],
-    ["total_rounds_played", "is_warmup_period"]
-  );
-
-  const rawRoundEnds = parseEvent(
-    demoPath,
-    "round_end",
-    [],
-    ["total_rounds_played", "is_warmup_period"]
-  );
-
-  const rawDeaths = parseEvent(
-    demoPath,
-    "player_death",
-    ["X", "Y", "Z", "team_num", "active_weapon_name", "last_place_name", "is_defusing", "flash_duration"],
-    ["total_rounds_played", "is_warmup_period"]
-  );
-
-  const rawFires = parseEvent(
-    demoPath,
-    "weapon_fire",
-    ["velocity_X", "velocity_Y", "is_airborne", "duck_amount", "is_scoped"],
-    ["is_warmup_period"]
-  );
-
-  const rawHurts = parseEvent(
-    demoPath,
-    "player_hurt",
-    [],
-    ["is_warmup_period"]
-  );
-
+  let rawRoundStarts = [];
+  let rawRoundEnds = [];
+  let rawMatchStarts = null;
+  let rawDeaths = [];
+  let rawFires = [];
+  let rawHurts = [];
   const activity = new Map();
-  for (const type of ["item_equip", "weapon_reload", "bomb_beginplant", "bomb_abortplant", "bomb_planted"]) {
-    for (const event of parseEvent(demoPath, type, [], ["is_warmup_period"])) {
-      if (!event.user_steamid || event.is_warmup_period) continue;
-      const id = String(event.user_steamid);
-      if (!activity.has(id)) activity.set(id, []);
-      activity.get(id).push({ type, tick: event.tick, item: normWeapon(event.item) });
+
+  if (useBatchedParser) {
+    rawMatchStarts = [];
+    const allEvents = parseEvents(
+      demoPath,
+      PARSE_EVENT_NAMES,
+      PARSE_EVENT_PLAYER_EXTRA,
+      PARSE_EVENT_OTHER_EXTRA
+    ) || [];
+
+    for (const event of allEvents) {
+      const name = event.event_name;
+      if (name === "round_start") {
+        rawRoundStarts.push(event);
+      } else if (name === "round_end") {
+        rawRoundEnds.push(event);
+      } else if (name === "round_announce_match_start") {
+        rawMatchStarts.push(event);
+      } else if (name === "player_death") {
+        rawDeaths.push(event);
+      } else if (name === "weapon_fire") {
+        rawFires.push(event);
+      } else if (name === "player_hurt") {
+        rawHurts.push(event);
+      } else if (ACTIVITY_EVENT_SET.has(name)) {
+        if (!event.user_steamid || event.is_warmup_period) continue;
+        const id = String(event.user_steamid);
+        if (!activity.has(id)) activity.set(id, []);
+        activity.get(id).push({ type: name, tick: event.tick, item: normWeapon(event.item) });
+      }
+    }
+  } else {
+    rawRoundStarts = parseEvent(
+      demoPath,
+      "round_start",
+      [],
+      ["total_rounds_played", "is_warmup_period"]
+    );
+
+    rawRoundEnds = parseEvent(
+      demoPath,
+      "round_end",
+      [],
+      ["total_rounds_played", "is_warmup_period"]
+    );
+
+    rawDeaths = parseEvent(
+      demoPath,
+      "player_death",
+      ["X", "Y", "Z", "team_num", "active_weapon_name", "last_place_name", "is_defusing", "flash_duration"],
+      ["total_rounds_played", "is_warmup_period"]
+    );
+
+    rawFires = parseEvent(
+      demoPath,
+      "weapon_fire",
+      ["velocity_X", "velocity_Y", "is_airborne", "duck_amount", "is_scoped"],
+      ["is_warmup_period"]
+    );
+
+    rawHurts = parseEvent(
+      demoPath,
+      "player_hurt",
+      [],
+      ["is_warmup_period"]
+    );
+
+    for (const type of ACTIVITY_EVENT_TYPES) {
+      for (const event of parseEvent(demoPath, type, [], ["is_warmup_period"])) {
+        if (!event.user_steamid || event.is_warmup_period) continue;
+        const id = String(event.user_steamid);
+        if (!activity.has(id)) activity.set(id, []);
+        activity.get(id).push({ type, tick: event.tick, item: normWeapon(event.item) });
+      }
     }
   }
   for (const events of activity.values()) events.sort((a, b) => a.tick - b.tick);
 
   // Rule 1: Live match boundary
-  const { matchStartTick } = resolveMatchBoundary(demoPath, rawRoundStarts, rawFires, parseEvent);
+  const { matchStartTick } = resolveMatchBoundary(demoPath, rawRoundStarts, rawFires, parseEvent, rawMatchStarts);
   const { getRoundContextForTick } = buildRoundMapper(rawRoundStarts, rawRoundEnds, matchStartTick);
 
   // Filter all events to live match (tick >= matchStartTick && !is_warmup_period)
@@ -301,44 +379,6 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
         !NON_GUN_HURT.test(h.weapon || "")
     )
     .sort((a, b) => a.tick - b.tick);
-
-  // Death snapshots provide roster and teammate context
-  const uniqueDeathTicks = [...new Set(allLiveDeaths.map((d) => d.tick))].sort((a, b) => a - b);
-  const tickRows = uniqueDeathTicks.length
-    ? parseTicks(demoPath, ["X", "Y", "Z", "team_num", "is_alive"], uniqueDeathTicks)
-    : [];
-
-  const rowsByTick = new Map();
-  for (const r of tickRows) {
-    if (!rowsByTick.has(r.tick)) rowsByTick.set(r.tick, []);
-    rowsByTick.get(r.tick).push(r);
-  }
-
-  // Build roster of all players in the match (lock team_num to each player's earliest
-  // live-match playing side: 2 = started T-side, 3 = started CT-side, so halftime/OT
-  // swaps can never flip a player's roster team relative to teammates)
-  const roster = new Map();
-  const upsertPlayer = (steamid, name, teamNum) => {
-    if (!steamid) return;
-    const id = String(steamid);
-    if (!id || id === "0") return;
-    const prev = roster.get(id) || { steamid: id, name: "", team_num: null };
-    if (name && !prev.name) prev.name = String(name);
-    const tn = Number(teamNum);
-    if (prev.team_num === null && (tn === 2 || tn === 3)) prev.team_num = tn;
-    roster.set(id, prev);
-  };
-
-  for (const tick of uniqueDeathTicks) {
-    for (const r of rowsByTick.get(tick) || []) {
-      upsertPlayer(r.steamid, r.name, r.team_num);
-    }
-  }
-  for (const d of allLiveDeaths) {
-    upsertPlayer(d.user_steamid, d.user_name, d.user_team_num);
-    upsertPlayer(d.attacker_steamid, d.attacker_name, d.attacker_team_num);
-  }
-  for (const f of gunFires) upsertPlayer(f.user_steamid, f.user_name, null);
 
   // Index gun fires & gun hurts per player
   const firesByPlayer = new Map();
@@ -420,8 +460,10 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
     deathsByVictim.get(vicId).push(d);
   }
 
-  // Request only opening positions and the immediately preceding ticks in one
-  // extra pass. Sparse parseTicks velocity columns are not used for displacement.
+  // Gather both death-snapshot ticks and opening-shot ticks up front so real parses
+  // fetch every required player snapshot in a single parseTicks pass.
+  const uniqueDeathTicks = [...new Set(allLiveDeaths.map((d) => d.tick))].sort((a, b) => a - b);
+  const deathTickSet = new Set(uniqueDeathTicks);
   const openings = new Map();
   const requested = new Set();
   for (const d of allLiveDeaths) {
@@ -433,13 +475,67 @@ function parseDemoReceipts(demoPath, source = { parseHeader, parseEvent, parseTi
     requested.add(burst[0].tick);
     if (burst[0].tick > start) requested.add(burst[0].tick - 1);
   }
+
+  const rowsByTick = new Map();
   const positions = new Map();
-  if (requested.size) {
-    const samples = parseTicks(demoPath, ["X", "Y", "Z", "is_alive", "is_airborne"],
-      [...requested].sort((a, b) => a - b));
-    for (const row of samples) positions.set(row.tick + ":" + row.steamid, row);
+  if (useBatchedParser) {
+    const allWantedTicks = [...new Set([...uniqueDeathTicks, ...requested])].sort((a, b) => a - b);
+    const tickRows = allWantedTicks.length
+      ? parseTicks(demoPath, ["X", "Y", "Z", "team_num", "is_alive", "is_airborne"], allWantedTicks)
+      : [];
+    for (const r of tickRows) {
+      if (deathTickSet.has(r.tick)) {
+        if (!rowsByTick.has(r.tick)) rowsByTick.set(r.tick, []);
+        rowsByTick.get(r.tick).push(r);
+      }
+      if (requested.has(r.tick)) {
+        positions.set(r.tick + ":" + r.steamid, r);
+      }
+    }
+  } else {
+    const tickRows = uniqueDeathTicks.length
+      ? parseTicks(demoPath, ["X", "Y", "Z", "team_num", "is_alive"], uniqueDeathTicks)
+      : [];
+    for (const r of tickRows) {
+      if (!rowsByTick.has(r.tick)) rowsByTick.set(r.tick, []);
+      rowsByTick.get(r.tick).push(r);
+    }
+    if (requested.size) {
+      const samples = parseTicks(
+        demoPath,
+        ["X", "Y", "Z", "is_alive", "is_airborne"],
+        [...requested].sort((a, b) => a - b)
+      );
+      for (const row of samples) positions.set(row.tick + ":" + row.steamid, row);
+    }
   }
   const position = (tick, id) => positions.get(tick + ":" + id);
+
+  // Build roster of all players in the match (lock team_num to each player's earliest
+  // live-match playing side: 2 = started T-side, 3 = started CT-side, so halftime/OT
+  // swaps can never flip a player's roster team relative to teammates)
+  const roster = new Map();
+  const upsertPlayer = (steamid, name, teamNum) => {
+    if (!steamid) return;
+    const id = String(steamid);
+    if (!id || id === "0") return;
+    const prev = roster.get(id) || { steamid: id, name: "", team_num: null };
+    if (name && !prev.name) prev.name = String(name);
+    const tn = Number(teamNum);
+    if (prev.team_num === null && (tn === 2 || tn === 3)) prev.team_num = tn;
+    roster.set(id, prev);
+  };
+
+  for (const tick of uniqueDeathTicks) {
+    for (const r of rowsByTick.get(tick) || []) {
+      upsertPlayer(r.steamid, r.name, r.team_num);
+    }
+  }
+  for (const d of allLiveDeaths) {
+    upsertPlayer(d.user_steamid, d.user_name, d.user_team_num);
+    upsertPlayer(d.attacker_steamid, d.attacker_name, d.attacker_team_num);
+  }
+  for (const f of gunFires) upsertPlayer(f.user_steamid, f.user_name, null);
 
   // Build player output
   const playersOut = [];

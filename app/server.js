@@ -6,6 +6,7 @@ const http2 = require("node:http2");
 const os = require("node:os");
 const path = require("node:path");
 const { fork } = require("node:child_process");
+const { performance } = require("node:perf_hooks");
 const {
   DEFAULTS,
   DEFAULT_FIREBASE_JS_SDK_VERSION,
@@ -23,6 +24,11 @@ const { LocalMatchStore, FirestoreMatchStore } = require("./store");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 const WORKER_PATH = path.join(__dirname, "parse-worker.js");
+const DEFAULT_PARSE_TIMEOUT_MS = 120_000;
+const SAFE_PROD_5XX_MESSAGES = new Map([
+  ["PARSE_TIMEOUT", "Demo parsing timed out."],
+  ["INSUFFICIENT_STORAGE", "Server temporary storage exhausted while decompressing demo."],
+]);
 
 const STATIC_FILES = new Map([
   ["/", { file: "index.html", type: "text/html; charset=utf-8", noIndex: false }],
@@ -358,7 +364,11 @@ async function streamUploadToJobDir(
   });
 }
 
-function parseInIsolatedWorker(inputPath, jobDir, { maxDecompressedBytes, timeoutMs, workerPath = WORKER_PATH }) {
+function parseInIsolatedWorker(
+  inputPath,
+  jobDir,
+  { maxDecompressedBytes, timeoutMs, workerPath = WORKER_PATH, onMetrics = null }
+) {
   return new Promise((resolve, reject) => {
     // Strip secrets/tokens from the parser subprocess environment
     const safeEnv = {
@@ -406,6 +416,13 @@ function parseInIsolatedWorker(inputPath, jobDir, { maxDecompressedBytes, timeou
       settled = true;
       clearTimeout(timer);
       if (msg && msg.ok) {
+        if (typeof onMetrics === "function" && msg.metrics) {
+          try {
+            onMetrics(msg.metrics);
+          } catch {
+            // ignore metrics callback errors
+          }
+        }
         resolve(msg.payload);
       } else {
         reject(
@@ -523,7 +540,7 @@ function createAppServer(options = {}) {
       options.maxDecompressedBytes ?? (Number(process.env.MAX_DECOMPRESSED_BYTES) || DEFAULTS.maxDecompressedBytes),
     maxJsonBytes: options.maxJsonBytes ?? (Number(process.env.MAX_JSON_BYTES) || DEFAULTS.maxJsonBytes),
     uploadTimeoutMs,
-    parseTimeoutMs: options.parseTimeoutMs ?? (Number(process.env.PARSE_TIMEOUT_MS) || 45_000),
+    parseTimeoutMs: options.parseTimeoutMs ?? (Number(process.env.PARSE_TIMEOUT_MS) || DEFAULT_PARSE_TIMEOUT_MS),
     maxInFlightJobs,
     maxConcurrentParses:
       maxInFlightJobs > 1
@@ -533,6 +550,7 @@ function createAppServer(options = {}) {
     mkdtemp: options.mkdtemp ?? fs.promises.mkdtemp,
     workerPath: options.workerPath ?? WORKER_PATH,
     parseDemoWorker: options.parseDemoWorker,
+    logDemoUpload: options.logDemoUpload ?? ((entry) => console.log(JSON.stringify(entry))),
     verifyToken: options.verifyToken,
     fetchCerts: options.fetchCerts,
     fetchImpl: options.fetchImpl,
@@ -772,11 +790,18 @@ function createAppServer(options = {}) {
         // Single combined admission reservation held from upload through parse, save, and cleanup.
         // Response is sent AFTER cleanup and capacity release so clients never observe stale disk/slot state.
         inFlightJobs++;
+        const jobStartMs = performance.now();
         let jobDir = null;
         let responseSpec = null;
+        let uploaded = null;
+        let uploadMs = null;
+        let workerMs = null;
+        let workerMetrics = null;
+        let outcomeStatus = 500;
+        let outcomeCode = "INTERNAL_ERROR";
         try {
-          let uploaded = null;
           activeUploads++;
+          const uploadStartMs = performance.now();
           try {
             uploaded = await streamUploadToJobDir(req, config.maxUploadBytes, {
               tempRoot: config.tempRoot,
@@ -786,12 +811,19 @@ function createAppServer(options = {}) {
             });
             jobDir = uploaded.jobDir;
           } finally {
+            uploadMs = Math.round(performance.now() - uploadStartMs);
             activeUploads = Math.max(0, activeUploads - 1);
           }
 
-          if (cancel.isCancelled()) return;
+          if (cancel.isCancelled()) {
+            outcomeStatus = 499;
+            outcomeCode = "CLIENT_ABORTED";
+            return;
+          }
 
           if (config.maxInFlightJobs > 1 && activeParses >= config.maxConcurrentParses) {
+            outcomeStatus = 503;
+            outcomeCode = "PARSER_BUSY";
             responseSpec = {
               status: 503,
               body: { code: "PARSER_BUSY", error: "Parser is busy with another match. Retry in a few seconds." },
@@ -800,6 +832,7 @@ function createAppServer(options = {}) {
           } else {
             let parsedPayload;
             activeParses++;
+            const workerStartMs = performance.now();
             try {
               if (typeof config.parseDemoWorker === "function") {
                 parsedPayload = await config.parseDemoWorker(uploaded.inputPath, jobDir, {
@@ -811,18 +844,28 @@ function createAppServer(options = {}) {
                   maxDecompressedBytes: config.maxDecompressedBytes,
                   timeoutMs: config.parseTimeoutMs,
                   workerPath: config.workerPath,
+                  onMetrics: (m) => {
+                    workerMetrics = m;
+                  },
                 });
               }
             } finally {
+              workerMs = Math.round(performance.now() - workerStartMs);
               activeParses = Math.max(0, activeParses - 1);
             }
 
-            if (cancel.isCancelled()) return;
+            if (cancel.isCancelled()) {
+              outcomeStatus = 499;
+              outcomeCode = "CLIENT_ABORTED";
+              return;
+            }
 
             const validation = validateReceiptsPayload(JSON.stringify(parsedPayload), {
               maxJsonBytes: config.maxJsonBytes,
             });
             if (!validation.ok) {
+              outcomeStatus = 422;
+              outcomeCode = validation.code || "VALIDATION_FAILED";
               responseSpec = {
                 status: 422,
                 body: { code: validation.code, error: validation.error },
@@ -830,6 +873,8 @@ function createAppServer(options = {}) {
               };
             } else {
               const saved = await store.save(validation.data, { ownerUid: auth.user.uid, source: "demo-upload" });
+              outcomeStatus = 201;
+              outcomeCode = "OK";
               responseSpec = {
                 status: 201,
                 body: {
@@ -843,11 +888,33 @@ function createAppServer(options = {}) {
               };
             }
           }
+        } catch (err) {
+          outcomeStatus = err && err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+          outcomeCode = err && err.code ? err.code : "INTERNAL_ERROR";
+          throw err;
         } finally {
           if (jobDir) {
             await fs.promises.rm(jobDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }).catch(() => {});
           }
           inFlightJobs = Math.max(0, inFlightJobs - 1);
+          if (typeof config.logDemoUpload === "function") {
+            try {
+              config.logDemoUpload({
+                event: "upload_demo",
+                status: outcomeStatus,
+                code: outcomeCode,
+                uploadBytes: uploaded ? uploaded.bytes : null,
+                decompressedBytes: workerMetrics?.decompressedBytes ?? null,
+                uploadMs,
+                decompressMs: workerMetrics?.decompressMs ?? null,
+                parseMs: workerMetrics?.parseMs ?? null,
+                workerMs,
+                totalMs: Math.round(performance.now() - jobStartMs),
+              });
+            } catch {
+              // ignore logging errors
+            }
+          }
         }
 
         if (responseSpec && !cancel.isCancelled()) {
@@ -862,7 +929,9 @@ function createAppServer(options = {}) {
       const status = err && err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
       const code = err && err.code ? err.code : "INTERNAL_ERROR";
       const message =
-        status >= 500 && config.nodeEnv === "production" ? "Internal server error." : err.message || "Request failed.";
+        status >= 500 && config.nodeEnv === "production"
+          ? SAFE_PROD_5XX_MESSAGES.get(code) || "Internal server error."
+          : err.message || "Request failed.";
       sendJson(
         res,
         status,

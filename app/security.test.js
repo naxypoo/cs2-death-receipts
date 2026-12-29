@@ -1653,3 +1653,127 @@ test("GET /api/health mirrors /healthz and polished viewer uses strict DOM-only 
     await srv.close();
   }
 });
+
+test("production surfaces safe 504 PARSE_TIMEOUT message, masks unexpected 500s, and logs non-PII upload timings", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cdr-prod-timeout-"));
+  const crashWorker = path.join(tmpDir, "crash-worker.js");
+  const hangWorker = path.join(tmpDir, "hang-worker.js");
+  const okWorker = path.join(tmpDir, "ok-worker.js");
+
+  fs.writeFileSync(
+    crashWorker,
+    `"use strict";
+process.on("message", () => {
+  process.stderr.write("sensitive internal worker trace\\n");
+  process.exit(1);
+});`
+  );
+  fs.writeFileSync(
+    hangWorker,
+    `"use strict";
+process.on("message", () => {
+  setTimeout(() => {}, 60000);
+});`
+  );
+  fs.writeFileSync(
+    okWorker,
+    `"use strict";
+const payload = ${JSON.stringify(makeSyntheticV3Match())};
+process.on("message", () => {
+  process.send({ ok: true, payload, metrics: { decompressMs: 12, decompressedBytes: 4096, parseMs: 34 } }, () => process.exit(0));
+});`
+  );
+
+  try {
+    // 1. Default parseTimeoutMs is 120s
+    const defSrv = await startTempServer({ allowUnauthenticatedUploads: true });
+    try {
+      assert.equal(defSrv.config.parseTimeoutMs, 120_000);
+    } finally {
+      await defSrv.close();
+    }
+
+    // 2. Production 504 PARSE_TIMEOUT shows actionable timeout message + logs non-PII timings
+    const timeoutLogs = [];
+    const hangSrv = await startTempServer({
+      nodeEnv: "production",
+      parseTimeoutMs: 150,
+      workerPath: hangWorker,
+      verifyToken: async () => ({ sub: "uid-secret", email: "owner@example.com", email_verified: true }),
+      logDemoUpload: (entry) => timeoutLogs.push(entry),
+    });
+    try {
+      const res = await fetch(`${hangSrv.baseUrl}/api/upload-demo`, {
+        method: "POST",
+        headers: { Authorization: "Bearer tok" },
+        body: Buffer.concat([CS2_DEMO_MAGIC, Buffer.from("slow-demo")]),
+      });
+      assert.equal(res.status, 504);
+      const body = await res.json();
+      assert.deepEqual(body, { code: "PARSE_TIMEOUT", error: "Demo parsing timed out." });
+      assert.equal(timeoutLogs.length, 1);
+      assert.equal(timeoutLogs[0].event, "upload_demo");
+      assert.equal(timeoutLogs[0].status, 504);
+      assert.equal(timeoutLogs[0].code, "PARSE_TIMEOUT");
+      assert.equal(timeoutLogs[0].uploadBytes, CS2_DEMO_MAGIC.length + 9);
+      assert.ok(Number.isFinite(timeoutLogs[0].uploadMs) && timeoutLogs[0].uploadMs >= 0);
+      assert.ok(Number.isFinite(timeoutLogs[0].workerMs) && timeoutLogs[0].workerMs >= 100);
+      assert.equal(JSON.stringify(timeoutLogs[0]).includes("owner@example.com"), false);
+      assert.equal(JSON.stringify(timeoutLogs[0]).includes("uid-secret"), false);
+    } finally {
+      await hangSrv.close();
+    }
+
+    // 3. Production 500 WORKER_CRASHED still strictly masks internal details
+    const crashLogs = [];
+    const crashSrv = await startTempServer({
+      nodeEnv: "production",
+      parseTimeoutMs: 500,
+      workerPath: crashWorker,
+      verifyToken: async () => ({ sub: "uid-secret", email: "owner@example.com", email_verified: true }),
+      logDemoUpload: (entry) => crashLogs.push(entry),
+    });
+    try {
+      const res = await fetch(`${crashSrv.baseUrl}/api/upload-demo`, {
+        method: "POST",
+        headers: { Authorization: "Bearer tok" },
+        body: Buffer.concat([CS2_DEMO_MAGIC, Buffer.from("bad-demo")]),
+      });
+      assert.equal(res.status, 500);
+      const body = await res.json();
+      assert.deepEqual(body, { code: "WORKER_CRASHED", error: "Internal server error." });
+      assert.equal(crashLogs.length, 1);
+      assert.equal(crashLogs[0].status, 500);
+      assert.equal(crashLogs[0].code, "WORKER_CRASHED");
+    } finally {
+      await crashSrv.close();
+    }
+
+    // 4. Success logs worker decompress/parse metrics cleanly
+    const okLogs = [];
+    const okSrv = await startTempServer({
+      nodeEnv: "production",
+      workerPath: okWorker,
+      verifyToken: async () => ({ sub: "uid-secret", email: "owner@example.com", email_verified: true }),
+      logDemoUpload: (entry) => okLogs.push(entry),
+    });
+    try {
+      const res = await fetch(`${okSrv.baseUrl}/api/upload-demo`, {
+        method: "POST",
+        headers: { Authorization: "Bearer tok" },
+        body: Buffer.concat([CS2_DEMO_MAGIC, Buffer.from("good-demo")]),
+      });
+      assert.equal(res.status, 201);
+      assert.equal(okLogs.length, 1);
+      assert.equal(okLogs[0].status, 201);
+      assert.equal(okLogs[0].code, "OK");
+      assert.equal(okLogs[0].decompressMs, 12);
+      assert.equal(okLogs[0].decompressedBytes, 4096);
+      assert.equal(okLogs[0].parseMs, 34);
+    } finally {
+      await okSrv.close();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -145,3 +145,114 @@ test("adjacent displacement is horizontal and consecutive, range is 3D", () => {
     assert.equal(openingEvidence(bad,b,k).adjacent_speed_u,null);
   assert.equal(openingEvidence(a,b,{...k,tick:23}).engage_dist_u,null);
 });
+
+test("batched parseEvents + single parseTicks matches legacy per-event parsing exactly", () => {
+  const feed = {
+    round_announce_match_start: [{ tick: 1, total_rounds_played: 0, is_warmup_period: false }],
+    round_start: [{ tick: 1, total_rounds_played: 0, is_warmup_period: false }],
+    round_end: [],
+    player_death: [
+      {
+        tick: 300,
+        user_steamid: "1",
+        user_name: "Alpha",
+        user_team_num: 2,
+        user_X: 0,
+        user_Y: 0,
+        user_Z: 0,
+        user_active_weapon_name: "AK-47",
+        user_last_place_name: "Mid",
+        user_is_defusing: false,
+        user_flash_duration: 0,
+        attacker_steamid: "2",
+        attacker_name: "Bravo",
+        attacker_team_num: 3,
+        attacker_X: 600,
+        attacker_Y: 0,
+        attacker_Z: 0,
+        weapon: "ak47",
+        headshot: true,
+        total_rounds_played: 0,
+        is_warmup_period: false,
+      },
+    ],
+    weapon_fire: [
+      {
+        tick: 294,
+        user_steamid: "1",
+        user_name: "Alpha",
+        user_velocity_X: 120,
+        user_velocity_Y: 0,
+        user_is_airborne: false,
+        user_duck_amount: 0,
+        user_is_scoped: false,
+        weapon: "ak47",
+        is_warmup_period: false,
+      },
+    ],
+    player_hurt: [
+      {
+        tick: 294,
+        attacker_steamid: "1",
+        user_steamid: "2",
+        weapon: "ak47",
+        hitgroup: 1,
+        dmg_health: 27,
+        is_warmup_period: false,
+      },
+    ],
+    item_equip: [{ tick: 100, user_steamid: "1", item: "ak47", is_warmup_period: false }],
+    weapon_reload: [{ tick: 250, user_steamid: "1", is_warmup_period: false }],
+    bomb_beginplant: [],
+    bomb_abortplant: [],
+    bomb_planted: [],
+  };
+
+  const allFrames = [
+    { tick: 293, steamid: "1", name: "Alpha", team_num: 2, X: -120 / 64, Y: 0, Z: 0, is_alive: true, is_airborne: false },
+    { tick: 294, steamid: "1", name: "Alpha", team_num: 2, X: 0, Y: 0, Z: 0, is_alive: true, is_airborne: false },
+    { tick: 294, steamid: "2", name: "Bravo", team_num: 3, X: 600, Y: 0, Z: 0, is_alive: true, is_airborne: false },
+    { tick: 300, steamid: "1", name: "Alpha", team_num: 2, X: 0, Y: 0, Z: 0, is_alive: false, is_airborne: false },
+    { tick: 300, steamid: "2", name: "Bravo", team_num: 3, X: 600, Y: 0, Z: 0, is_alive: true, is_airborne: false },
+    { tick: 300, steamid: "3", name: "Charlie", team_num: 2, X: 250, Y: 0, Z: 0, is_alive: true, is_airborne: false },
+  ];
+
+  let batchedEventsCalls = 0;
+  let batchedSingleEventCalls = 0;
+  let batchedTicksCalls = 0;
+
+  const batched = parseDemoReceipts(null, {
+    parseHeader: () => ({ map_name: "de_anubis" }),
+    parseEvent: () => {
+      batchedSingleEventCalls++;
+      return [];
+    },
+    parseEvents: (_, names) => {
+      batchedEventsCalls++;
+      const out = [];
+      for (const name of names) {
+        for (const ev of feed[name] || []) out.push({ ...ev, event_name: name });
+      }
+      return out;
+    },
+    parseTicks: (_, fields, ticks) => {
+      batchedTicksCalls++;
+      assert.ok(fields.includes("team_num") && fields.includes("is_airborne"));
+      return allFrames.filter((f) => ticks.includes(f.tick));
+    },
+  });
+
+  const legacy = parseDemoReceipts(null, {
+    parseHeader: () => ({ map_name: "de_anubis" }),
+    parseEvent: (_, key) => feed[key] || [],
+    parseTicks: (_, _fields, ticks) => allFrames.filter((f) => ticks.includes(f.tick)),
+  });
+
+  assert.equal(batchedEventsCalls, 1);
+  assert.equal(batchedSingleEventCalls, 0);
+  assert.equal(batchedTicksCalls, 1);
+  assert.deepEqual(
+    { ...batched.payload, parsed_ms: 0 },
+    { ...legacy.payload, parsed_ms: 0 }
+  );
+});

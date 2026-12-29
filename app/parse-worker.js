@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { performance } = require("node:perf_hooks");
 const {
   DEFAULTS,
   decompressZstdSafe,
@@ -21,6 +22,8 @@ const {
 async function runJob(job, deps = {}) {
   const { inputPath, jobDir, maxDecompressedBytes = DEFAULTS.maxDecompressedBytes } = job;
   let tempDemPath = null;
+  let decompressMs = 0;
+  let decompressedBytes = null;
 
   try {
     const head = await readFileHeader(inputPath, 8);
@@ -28,7 +31,10 @@ async function runJob(job, deps = {}) {
 
     if (hasZstdMagic(head)) {
       tempDemPath = path.join(jobDir, "decompressed.dem");
-      await decompressZstdSafe(inputPath, tempDemPath, { maxDecompressedBytes });
+      const tDec0 = performance.now();
+      const dec = await decompressZstdSafe(inputPath, tempDemPath, { maxDecompressedBytes });
+      decompressMs = Math.round(performance.now() - tDec0);
+      decompressedBytes = dec?.decompressedBytes ?? null;
       // Free compressed upload immediately so Cloud Run tmpfs does not hold both copies during parse
       await fs.promises.unlink(inputPath).catch(() => {});
       targetDemPath = tempDemPath;
@@ -44,8 +50,14 @@ async function runJob(job, deps = {}) {
     // Lazy-load native demoparser2 only after file magic/size guards succeed
     const parseDemo =
       typeof deps.parseDemo === "function" ? deps.parseDemo : require("../cli").parseDemoReceipts;
+    const tParse0 = performance.now();
     const { payload } = await parseDemo(targetDemPath);
-    return { ok: true, payload };
+    const parseMs = Math.round(performance.now() - tParse0);
+    return {
+      ok: true,
+      payload,
+      metrics: { decompressMs, decompressedBytes, parseMs },
+    };
   } catch (err) {
     return {
       ok: false,

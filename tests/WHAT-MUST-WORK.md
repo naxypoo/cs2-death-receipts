@@ -8,10 +8,12 @@ Plain-English checklist of core parser, viewer, and Cloud Run web app guarantees
 - Sniper knife quick-switches within 1.0s of firing (direct switch only) are exempt from `CAUGHT_UTIL_OR_KNIFE`.
 - Post-round deaths and non-combat deaths (bomb, fire, world) remain counted for scoreboard parity without false mechanical flags.
 - Temp files created during `.dem.zst` decompression are always cleaned up.
+- Demo parsing batches all game events into a single `parseEvents()` pass and all needed snapshots into a single `parseTicks()` pass with exact output parity.
 
 ## 2. Cloud Run Upload App Security (`app/` — `receipts.jonnyhwang.com`)
 - Zero SSRF/URL fetching endpoints; users drop local `.dem.zst`, `.dem`, or `.receipts.json` files directly.
-- Zstd zip-bomb protection enforces streaming byte caps and checks CS2 `PBDEMS2\0` magic before parsing inside an isolated child worker (`parse-worker.js`) with hard timeouts and temp-dir cleanup.
+- Zstd zip-bomb protection enforces streaming byte caps and checks CS2 `PBDEMS2\0` magic before parsing inside an isolated child worker (`parse-worker.js`) with hard timeouts (`120s` default) and temp-dir cleanup.
+- Production `504 PARSE_TIMEOUT` surfaces `"Demo parsing timed out."` instead of `"Internal server error."` while keeping unexpected `500` errors sanitized, and `/api/upload-demo` logs non-PII stage timings (`uploadMs`, `decompressMs`, `parseMs`, `workerMs`, `totalMs`).
 - Production mode (`NODE_ENV=production`) fails closed unless Firebase ID token verification and Firestore storage (30-day TTL) are configured; `app/firestore.rules` blocks all direct client SDK reads/writes (`allow read, write: if false`).
 - Viewer (`app/public/viewer.js`) renders strictly with `textContent` (zero `innerHTML`) under strict `script-src 'self'` CSP, and `/m/<uuid>` share pages carry `no-referrer` and `noindex`.
 
